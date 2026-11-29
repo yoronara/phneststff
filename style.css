@@ -1,0 +1,18 @@
+#phone_ui_settings .pui-small { font-size: 0.85em; opacity: 0.85; }
+#phone_ui_settings .pui-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+#phone_ui_settings .pui-person { border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; padding: 8px; margin: 8px 0; }
+#phone_ui_settings .pui-fields { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 4px; }
+#phone_ui_settings .pui-pfp { width: 56px; height: 56px; border-radius: 50%; background: #3a3a3c center/cover no-repeat; cursor: pointer; flex-shrink: 0; border: 2px dashed var(--SmartThemeBorderColor); }
+#phone_ui_settings .pui-tag { font-family: monospace; opacity: 0.8; }
+#phone_ui_settings .pui-igbox { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--SmartThemeBorderColor); }
+#phone_ui_settings .pui-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#phone_ui_settings .pui-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+#phone_ui_settings .pui-photo { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+#phone_ui_settings .pui-photo textarea { flex: 1; min-width: 0; }
+#phone_ui_settings .pui-thumb { width: 64px; height: 64px; border-radius: 6px; background: #1a1a1a center/cover no-repeat; cursor: pointer; flex-shrink: 0; }
+#phone_ui_settings .pui-photo-btns { display: flex; flex-direction: column; gap: 2px; }
+#phone_ui_settings .pui-dirty { outline: 2px solid #de7670; }
+
+/* aspas dentro dos cards na cor normal do texto */
+.mes_text div[style*="background:#000"] q,
+.mes_text div[style*="background:#000"] q * { color: inherit !important; font-style: inherit !important; font-weight: inherit !important; }

@@ -1,0 +1,11 @@
+{
+    "display_name": "Phone UI (SMS, grupos e Instagram)",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Luana + Claude",
+    "version": "2.0.0",
+    "homePage": ""
+}
