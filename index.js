@@ -108,6 +108,28 @@ function pfpHtml(person, name, size) {
     return `<span style="${base}line-height:${size}px;text-align:center;background:#2f3336;color:#e7e9ea;font-weight:700;font-size:${Math.round(size / 2.6)}px;">${esc((name || '?')[0].toUpperCase())}</span>`;
 }
 
+const SVG = (d, size = 18, fill = false) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="vertical-align:middle;flex-shrink:0;" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const ICON = {
+    reply: 'M4 12a8 7 0 1 1 3.5 5.8L4 20l1.2-3.6A6.8 6.8 0 0 1 4 12z',
+    repost: 'M7 7h10l-3-3M17 17H7l3 3M17 7v6M7 17v-6',
+    like: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+    views: 'M5 20V12M10 20V6M15 20v-9M20 20V4',
+    save: 'M6 4h12v16l-6-4-6 4z',
+    share: 'M12 4v11M7 9l5-5 5 5M5 14v5h14v-5',
+    send: 'M21 3 3 10l7 3 3 7 8-17zM10 13l11-10',
+    comment: 'M4 12a8 7 0 1 1 3.5 5.8L4 20l1.2-3.6A6.8 6.8 0 0 1 4 12z',
+    play: 'M8 5v14l11-7z', pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
+    prev: 'M6 5v14M19 5 9 12l10 7z', next: 'M18 5v14M5 5l10 7-10 7z',
+    lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z',
+    flash: 'M9 3h6l-1 6h3l-7 12 1-8H8z', camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    signal: 'M4 18v-2M9 18v-5M14 18v-8M19 18V7', battery: 'M3 8h16v8H3zM21 11v2M5 10h9v4H5z',
+    note: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',
+    chat: 'M4 12a8 7 0 1 1 3.5 5.8L4 20l1.2-3.6A6.8 6.8 0 0 1 4 12z',
+    mail: 'M3 6h18v12H3zM3 6l9 7 9-7', phone: 'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+    calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', game: 'M6 9h12a3 3 0 0 1 3 3v3a2 2 0 0 1-3.5 1.3L15 14H9l-2.5 2.3A2 2 0 0 1 3 15v-3a3 3 0 0 1 3-3zM8 11v3M6.5 12.5h3',
+    camapp: 'M4 4h16v16H4zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 7h.01', x: 'M5 4l14 16M19 4 5 20', flame: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 3 0-3 1-5 1-7z',
+};
+
 /* ======================================================================
    Stats: "12 likes, 3 reposts" -> {likes:12, reposts:3}; missing -> plausible numbers
    ====================================================================== */
@@ -234,12 +256,12 @@ function renderX(nameRaw, time, text, statsText, seed) {
     const display = x?.display || person?.name || nameRaw;
     const user = x?.user || slug(nameRaw);
     const st = fillStats(parseStats(statsText), x?.followers || '150', seed, 'x');
-    const stat = (icon, n) => `<span>${icon} <b style="color:#e7e9ea;font-weight:400;">${fmt(n)}</b></span>`;
+    const stat = (icon, n) => `<span style="display:inline-flex;align-items:center;gap:5px;">${SVG(ICON[icon], 17)}${n ? fmt(n) : ''}</span>`;
     return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px 0;${FONT}">`
         + `<div style="display:flex;gap:10px;align-items:center;font-size:15px;line-height:20px;">${pfpHtml(person, display, 36)}<div style="min-width:0;"><b>${esc(display)}</b><br><span style="color:#71767b;">@${esc(user)} · ${esc(time || 'now')}</span></div></div>`
         + `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>`
         + `<div style="display:flex;justify-content:space-between;font-size:13px;color:#71767b;border-top:1px solid #2f3336;padding-top:8px;flex-wrap:wrap;gap:6px;">`
-        + stat('💬', st.replies) + stat('🔁', st.reposts) + stat('♡', st.likes) + stat('📊', st.views) + stat('🔖', st.saves)
+        + stat('reply', st.replies) + stat('repost', st.reposts) + stat('like', st.likes) + stat('views', st.views) + `<span style="display:inline-flex;gap:12px;">${stat('save', st.saves)}${SVG(ICON.share, 17)}</span>`
         + '</div></div>';
 }
 
@@ -250,11 +272,11 @@ function renderPost(nameRaw, id, caption, statsText) {
     const st = fillStats(parseStats(statsText), person?.ig?.followers || '300', id || caption, 'ig');
     const img = ph?.src
         ? `<img src="${esc(ph.src)}" alt="" style="display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#1a1a1a;">`
-        : '<div style="width:100%;aspect-ratio:4/5;background:#1a1a1a;display:flex;align-items:center;justify-content:center;color:#8e8e8e;font-size:28px;">📷</div>';
+        : `<div style="width:100%;aspect-ratio:4/5;background:#1a1a1a;display:flex;align-items:center;justify-content:center;color:#8e8e8e;">${SVG(ICON.camapp, 40)}</div>`;
     return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px 0;${FONT}overflow:hidden;">`
         + `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:14px;font-weight:600;">${pfpHtml(person, nameRaw, 32)}${esc(user)}</div>`
         + img
-        + '<div style="display:flex;gap:14px;padding:10px 12px 4px;font-size:20px;line-height:22px;">♡ 💬 ➤<span style="margin-left:auto;">🔖</span></div>'
+        + `<div style="display:flex;gap:14px;align-items:center;padding:10px 12px 4px;">${SVG(ICON.like, 24)}${SVG(ICON.comment, 24)}${SVG(ICON.send, 24)}<span style="margin-left:auto;">${SVG(ICON.save, 24)}</span></div>`
         + `<div style="padding:0 12px 12px;font-size:14px;line-height:19px;"><b>${fmt(st.likes)} likes</b><br><b>${esc(user)}</b> ${esc(caption)}`
         + (st.replies ? `<br><span style="color:#a8a8a8;">View all ${fmt(st.replies)} comments</span>` : '')
         + '</div></div>';
@@ -269,6 +291,58 @@ function renderStory(nameRaw, id, text) {
         + '<div style="position:absolute;left:8px;right:8px;top:8px;height:2px;border-radius:2px;background:rgba(255,255,255,.9);"></div>'
         + `<div style="position:absolute;left:10px;top:16px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.7);">${pfpHtml(person, nameRaw, 28)}${esc(user)}</div>`
         + (text ? `<div style="position:absolute;left:12px;right:12px;bottom:24%;text-align:center;font-size:15px;line-height:20px;font-weight:600;"><span style="background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone;">${esc(text)}</span></div>` : '')
+        + '</div>';
+}
+
+const APPS = {
+    instagram: ['#f58529,#dd2a7b,#8134af', 'camapp', 'Instagram'],
+    x: ['#000,#000', 'x', 'X'], twitter: ['#000,#000', 'x', 'X'],
+    messages: ['#34c759,#30b350', 'chat', 'Messages'], imessage: ['#34c759,#30b350', 'chat', 'Messages'], sms: ['#34c759,#30b350', 'chat', 'Messages'],
+    whatsapp: ['#25d366,#1ebe57', 'phone', 'WhatsApp'],
+    spotify: ['#1db954,#1aa34a', 'note', 'Spotify'],
+    mail: ['#1e88ff,#0a6fe0', 'mail', 'Mail'], gmail: ['#ea4335,#c5221f', 'mail', 'Gmail'],
+    phone: ['#34c759,#30b350', 'phone', 'Phone'], 'missed call': ['#34c759,#30b350', 'phone', 'Missed call'],
+    calendar: ['#ff3b30,#e0352b', 'calendar', 'Calendar'], tinder: ['#fd297b,#ff655b', 'flame', 'Tinder'], discord: ['#5865f2,#4752c4', 'game', 'Discord'],
+};
+function renderLock(nameRaw, time, date, body) {
+    const owner = findPerson(nameRaw);
+    const wall = owner?.wallpaper ? `url(&quot;${esc(owner.wallpaper)}&quot;) center/cover no-repeat,` : '';
+    const glass = 'background:rgba(30,30,32,.55);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-radius:18px;';
+    let music = ''; const notes = [];
+    for (const raw of String(body || '').split('\n')) {
+        const line = raw.trim(); if (!line) continue;
+        const mm = line.match(/^(?:♪|♫|music:|song:)\s*(.+)$/i);
+        if (mm) {
+            const [title, artist] = mm[1].split(/\s+[—–-]\s+/);
+            music = `<div style="${glass}padding:12px;margin:0 12px 10px;display:flex;gap:10px;align-items:center;">`
+                + `<div style="width:44px;height:44px;border-radius:8px;flex-shrink:0;background:linear-gradient(135deg,#1db954,#0f5132);display:flex;align-items:center;justify-content:center;">${SVG(ICON.note, 22)}</div>`
+                + `<div style="min-width:0;flex:1;"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:12px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div>`
+                + '<div style="height:3px;border-radius:2px;background:rgba(255,255,255,.25);margin-top:6px;"><div style="width:38%;height:3px;border-radius:2px;background:#fff;"></div></div>'
+                + `<div style="display:flex;justify-content:center;gap:22px;margin-top:6px;">${SVG(ICON.prev, 16, true)}${SVG(ICON.pause, 16, true)}${SVG(ICON.next, 16, true)}</div></div></div>`;
+            continue;
+        }
+        const nm = line.match(/^!\s*([^:]+):\s*(.+)$/);
+        if (!nm) continue;
+        const src = nm[1].trim(); const text = nm[2].trim();
+        const app = APPS[src.toLowerCase()];
+        const person = app ? null : findPerson(src);
+        const icon = app
+            ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;flex-shrink:0;background:linear-gradient(135deg,${app[0]});color:#fff;">${SVG(ICON[app[1]], 19)}</span>`
+            : pfpHtml(person, src, 34);
+        const label = app ? app[2] : 'Messages';
+        const title = app ? '' : `<b>${esc(person?.name || src)}</b><br>`;
+        notes.push(`<div style="${glass}padding:10px 12px;margin:0 12px 8px;display:flex;gap:10px;align-items:flex-start;">${icon}`
+            + `<div style="min-width:0;flex:1;font-size:13px;line-height:17px;"><div style="display:flex;justify-content:space-between;opacity:.7;font-size:11px;"><span>${label}</span><span>now</span></div>${title}${esc(text)}</div></div>`);
+    }
+    return `<div style="position:relative;width:280px;max-width:100%;aspect-ratio:9/19.5;border-radius:38px;margin:8px 0;overflow:hidden;border:6px solid #111;background:${wall}linear-gradient(160deg,#3a2a4a,#141418 60%,#0b0b0d);color:#fff;${FONT}display:flex;flex-direction:column;">`
+        + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,0) 35%,rgba(0,0,0,.35));"></div>'
+        + `<div style="position:relative;display:flex;justify-content:space-between;align-items:center;padding:12px 22px 0;">${SVG(ICON.signal, 15)}<span style="width:84px;height:22px;border-radius:12px;background:#000;"></span>${SVG(ICON.battery, 18)}</div>`
+        + `<div style="position:relative;text-align:center;margin-top:8px;">${SVG(ICON.lock, 16)}</div>`
+        + `<div style="position:relative;text-align:center;font-size:15px;font-weight:600;margin-top:4px;opacity:.9;">${esc(date || '')}</div>`
+        + `<div style="position:relative;text-align:center;font-size:72px;line-height:80px;font-weight:300;letter-spacing:-2px;">${esc(time || '')}</div>`
+        + '<div style="position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:8px;">' + music + notes.join('') + '</div>'
+        + `<div style="position:relative;display:flex;justify-content:space-between;padding:0 26px 10px;"><span style="width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;">${SVG(ICON.flash, 18)}</span><span style="width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;">${SVG(ICON.camera, 18)}</span></div>`
+        + '<div style="position:relative;width:110px;height:4px;border-radius:3px;background:#fff;margin:0 auto 8px;"></div>'
         + '</div>';
 }
 
@@ -301,7 +375,7 @@ function renderProfile(nameRaw) {
         + `<div style="padding:0 14px;font-size:14px;line-height:20px;">${bio}</div>`
         + `<div style="display:flex;gap:6px;padding:12px 14px;font-size:14px;line-height:20px;text-align:center;font-weight:600;">${BUTTONS[ig.button] || BUTTONS.follow}</div>`
         + (hl.length ? '<div style="display:flex;gap:14px;padding:4px 14px 12px;font-size:11px;line-height:14px;text-align:center;">' + hl.map(h => `<div><div style="width:56px;height:56px;border-radius:50%;border:1px solid #363636;background:#1a1a1a;margin-bottom:4px;"></div>${esc(h)}</div>`).join('') + '</div>' : '')
-        + '<div style="display:flex;justify-content:space-around;border-top:1px solid #262626;padding:10px 0;font-size:18px;line-height:18px;">▦ ▶ ☺</div>'
+        + `<div style="display:flex;justify-content:space-around;border-top:1px solid #262626;padding:10px 0;">${SVG('M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16', 22)}${SVG(ICON.play, 22)}${SVG('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', 22)}</div>`
         + `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px;">${cells}</div></div>`;
 }
 
@@ -309,7 +383,7 @@ function renderProfile(nameRaw) {
 function fillMounts(root = document) {
     root.querySelectorAll('.mes_text [class*="pui-mount"]').forEach(el => {
         if (el.dataset.puiDone === '1') return;
-        const type = (el.className.match(/pui-(x|post|story|ig)\b/) || [])[1];
+        const type = (el.className.match(/pui-(x|post|story|ig|lock)\b/) || [])[1];
         const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => s.textContent);
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
@@ -318,6 +392,7 @@ function fillMounts(root = document) {
             if (type === 'post') { const [n, id] = a[0].split('#'); html = renderPost(n, id, a[1], a[2]); }
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
+            if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
         if (html) { el.innerHTML = html; el.dataset.puiDone = '1'; el.style.display = 'block'; }
     });
@@ -374,6 +449,8 @@ function staticScripts() {
             `${PHONE_OPEN}${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$1</b><br><span style="color:#8e8e93;font-size:12px;">$2</span></div><div style="padding:12px;"><!--smsr-->`),
         script('Resgate fim', '/(?<=<\\/div>|<!--smsr-->)\\nDelivered$/gm',
             '\n<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div></div></div>'),
+        script('Tela de bloqueio', String.raw`/^\[\[lock:([^|\]]+)\|([^|\]]*)\|([^\]]*)\]\]\n((?:(?!\[\[\/lock\]\])[^\n]*\n)*?)\[\[\/lock\]\]$/gmi`,
+            MOUNT('lock', ARG(1) + ARG(2) + ARG(3) + '<span class="pui-arg" style="display:none;white-space:pre;">$4</span>')),
         script('Post no X', String.raw`/\[\[x:([^|\]]+)\|([^|\]]*)\|([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('x', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
         script('Post no insta', String.raw`/\[\[post:([^|\]]+)\|([^|\]]*)(?:\|([^\]]*))?\]\]/gi`,
@@ -460,6 +537,14 @@ The app attaches the photo itself; never describe a different photo than the one
 
 INSTAGRAM STORY (one line): [[story:Name|text on the story]]
 
+PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
+[[lock:Phone owner|07:52|Monday, 25 November]]
+♪ Song title — Artist
+! Julia: you up?
+! Instagram: sarahjenkins liked your photo
+[[/lock]]
+The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
+
 INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the profile contains, as described below.
 
 Accounts (each person uses different handles on Instagram and X; never swap them):
@@ -469,7 +554,7 @@ ${profiles}${next.length ? `Next photos (one Instagram post per person per respo
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -584,6 +669,7 @@ function renderBody(person) {
     person.photos = person.photos || [];
     const box = $(`
 <div class="pui-igbox">
+  <div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>
   <label class="checkbox_label"><input type="checkbox" class="pui-ig-on"> <b>Instagram</b></label>
   <div class="pui-ig"></div>
   <label class="checkbox_label"><input type="checkbox" class="pui-x-on"> <b>X / Twitter</b></label>
@@ -593,6 +679,12 @@ function renderBody(person) {
   <div class="pui-photos"></div>
   <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
 </div>`);
+    box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
+        const [f] = await pickFiles(false); if (!f) return;
+        const path = await uploadFile(f, 1400);
+        if (path) { person.wallpaper = path; renderPeople(); changed(); }
+    });
+    box.find('.pui-wall-del').on('click', () => { person.wallpaper = ''; renderPeople(); changed(); });
     box.find('.pui-ig-on').prop('checked', person.ig.enabled).on('change', function () { person.ig.enabled = this.checked; renderPeople(); changed(); });
     box.find('.pui-x-on').prop('checked', person.x.enabled).on('change', function () { person.x.enabled = this.checked; renderPeople(); changed(); });
     if (person.ig.enabled) {
@@ -686,6 +778,10 @@ function settingsHtml() {
       <div class="menu_button" id="phone_ui_add"><i class="fa-solid fa-user-plus"></i> Adicionar pessoa</div>
       <div class="menu_button" id="phone_ui_apply"><i class="fa-solid fa-check"></i> Aplicar e recarregar chat</div>
     </div>
+    <div class="pui-row">
+      <div class="menu_button" id="phone_ui_import"><i class="fa-solid fa-file-import"></i> Importar</div>
+      <div class="menu_button" id="phone_ui_export"><i class="fa-solid fa-file-export"></i> Exportar</div>
+    </div>
   </div>
 </div>`;
 }
@@ -702,6 +798,34 @@ function bindSettings() {
         renderPeople(); changed();
     });
     $('#phone_ui_apply').on('click', async () => { $('#phone_ui_apply').removeClass('pui-dirty'); await applyAll(true); });
+    $('#phone_ui_export').on('click', () => {
+        const blob = new Blob([JSON.stringify({ phone_ui: 2, people: s.people }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'phone-ui-dados.json'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    $('#phone_ui_import').on('click', () => {
+        const input = document.createElement('input');
+        input.type = 'file'; input.accept = '.json,application/json';
+        input.onchange = async () => {
+            const f = input.files?.[0]; if (!f) return;
+            try {
+                const data = JSON.parse(await f.text());
+                const people = Array.isArray(data) ? data : data.people;
+                if (!Array.isArray(people)) throw new Error('formato inválido');
+                const replace = !s.people.length || confirm('Substituir as pessoas atuais pelas do arquivo?\n\nOK = substituir\nCancelar = juntar (quem tiver o mesmo nome é atualizado)');
+                const incoming = people.map(migratePerson);
+                if (replace) s.people = incoming;
+                else for (const p of incoming) {
+                    const i = s.people.findIndex(x => slug(x.name) === slug(p.name));
+                    if (i >= 0) s.people[i] = p; else s.people.push(p);
+                }
+                renderPeople(); await applyAll(true);
+                toastr.success(`${incoming.length} pessoa(s) importada(s)`);
+            } catch (e) { console.error(e); toastr.error('Arquivo inválido'); }
+        };
+        input.click();
+    });
     renderPeople();
 }
 

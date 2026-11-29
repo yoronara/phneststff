@@ -16,3 +16,5 @@
 /* aspas dentro dos cards na cor normal do texto */
 .mes_text div[style*="background:#000"] q,
 .mes_text div[style*="background:#000"] q * { color: inherit !important; font-style: inherit !important; font-weight: inherit !important; }
+
+#phone_ui_settings .pui-wall { width: 40px; height: 72px; border-radius: 8px; background: #222 center/cover no-repeat; cursor: pointer; flex-shrink: 0; border: 2px dashed var(--SmartThemeBorderColor); }
