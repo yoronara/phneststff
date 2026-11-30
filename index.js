@@ -427,25 +427,25 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
         const sent = userSentTexts();
         if (sent.size) for (const it of items) { if (it.sys) continue; const who = sent.get(smsKey(it.text)); if (who) it.name = who; }
     }
-    return { h, items, same, sides };
+    return { h, items, same, sides, author };
 }
 
 // works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
 // the header is the person they are texting.
 function resolveSms(headerInner, body, msg) {
-    const { h, items: all, same, sides } = parseSmsItems(headerInner, body, msg);
+    const { h, items: all, same, sides, author } = parseSmsItems(headerInner, body, msg);
     const items = all.filter(x => !x.sys);
     let ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
     let contact = items.map(x => x.name).find(n => !same(n, ownerName))
         || items.map(x => x.to).find(n => n && !same(n, ownerName))
         || all.filter(x => x.sys).map(x => x.target).find(n => n && !same(n, ownerName));
     if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
-        : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
+        : [h.ownerName, author, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     // a side character texting one of the two main characters: shown on the main character's phone
     const isMain = n => sides.some(x => x && same(x, n));
     if (!isMain(ownerName) && isMain(contact)) [ownerName, contact] = [contact, ownerName];
     if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
-        : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
+        : [h.ownerName, author, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     const owner = personOf(ownerName);
     const cp = personOf(contact);
     const msgs = all.map(x => x.sys ? x : ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
