@@ -397,6 +397,8 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
     const counterpart = n => [h.contact, h.ownerName, ...sides].find(x => x && !same(x, n)) || '';
     const items = [];
     for (const line of lines) {
+        const bm = line.match(/\[\[⛔?\s*(un)?block\s*:\s*([^|\]]+?)\s*(?:\|\s*([^\]]+?)\s*)?\]\]/i);
+        if (bm) { items.push({ sys: true, ...blockParts(bm, msg) }); continue; }
         let m = line.match(/^(>>|⇢)\s?(.*)$/);
         if (m) { items.push({ name: author, text: m[2] }); continue; }
         m = line.match(/^(::|<<)\s?(.*)$/);
@@ -423,7 +425,7 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
     // the bot repeating messages {{user}} wrote: those lines are {{user}}'s character's, whatever marker was used
     if (!noLookup && msg?.is_user === false) {
         const sent = userSentTexts();
-        if (sent.size) for (const it of items) { const who = sent.get(smsKey(it.text)); if (who) it.name = who; }
+        if (sent.size) for (const it of items) { if (it.sys) continue; const who = sent.get(smsKey(it.text)); if (who) it.name = who; }
     }
     return { h, items, same, sides };
 }
@@ -431,10 +433,12 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
 // works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
 // the header is the person they are texting.
 function resolveSms(headerInner, body, msg) {
-    const { h, items, same, sides } = parseSmsItems(headerInner, body, msg);
+    const { h, items: all, same, sides } = parseSmsItems(headerInner, body, msg);
+    const items = all.filter(x => !x.sys);
     let ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
     let contact = items.map(x => x.name).find(n => !same(n, ownerName))
-        || items.map(x => x.to).find(n => n && !same(n, ownerName));
+        || items.map(x => x.to).find(n => n && !same(n, ownerName))
+        || all.filter(x => x.sys).map(x => x.target).find(n => n && !same(n, ownerName));
     if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
         : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     // a side character texting one of the two main characters: shown on the main character's phone
@@ -444,7 +448,7 @@ function resolveSms(headerInner, body, msg) {
         : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     const owner = personOf(ownerName);
     const cp = personOf(contact);
-    const msgs = items.map(x => ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
+    const msgs = all.map(x => x.sys ? x : ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
     let saved = same(h.contact, contact) ? h.saved : '';
     if (saved && (same(saved, ownerName) || same(saved, contact) || looksLikeTime(saved))) saved = '';
     // the bot often copies the name the OTHER phone uses (Jin's ❤ for Simon) into Simon's phone: ignore that
@@ -464,7 +468,7 @@ function normalizeSms(text, msg) {
         const r = resolveSms(inner, body, msg);
         if (!r.msgs.length) return all;
         const saved = r.saved && !r.same(r.saved, r.contact) ? ` (${r.saved})` : '';
-        return `[[sms:${r.contact}${saved}|${r.time || 'Today'}]]\n` + r.msgs.map(x => `@${x.name}: ${x.text}`).join('\n') + '\n';
+        return `[[sms:${r.contact}${saved}|${r.time || 'Today'}]]\n` + r.msgs.map(x => x.sys ? `[[${x.on ? '' : 'un'}block:${x.who}|${x.target}]]` : `@${x.name}: ${x.text}`).join('\n') + '\n';
     });
 }
 
@@ -543,19 +547,26 @@ function renderSms(headerInner, body, msg, index) {
         const all = [...String(msg.mes).matchAll(/^\[\[sms:[^\]\n]+\]\]$/gmi)];
         pos = all[index]?.index;
     }
-    const iBlocked = isBlocked(r.ownerName, r.contact, mesId, pos);
-    const blockedMe = isBlocked(r.contact, r.ownerName, mesId, pos);
+    let iBlocked = isBlocked(r.ownerName, r.contact, mesId, pos);
+    let blockedMe = isBlocked(r.contact, r.ownerName, mesId, pos);
     const NOT_DELIVERED = '<span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;margin-left:6px;flex-shrink:0;">!</span>';
-    const bubble = (x, g) => (x.out && g.now && blockedMe)
+    const bubble = (x, g) => x.sys
+        ? ((() => {
+            const mine = r.same(x.who, r.ownerName) && r.same(x.target, r.contact);
+            if (g.now) { if (mine) iBlocked = x.on; else if (r.same(x.who, r.contact) && r.same(x.target, r.ownerName)) blockedMe = x.on; }
+            return mine ? `<div style="text-align:center;color:#8e8e93;font-size:12px;margin:8px 0;">${x.on ? 'You blocked this contact.' : 'You unblocked this contact.'}</div>` : '';
+        })())
+        : (x.out && g.now && blockedMe)
         ? `<div style="display:flex;justify-content:flex-end;align-items:center;margin:0 0 6px 0;"><div style="${BUBBLE_OUT}margin:0;">${esc(x.text)}</div>${NOT_DELIVERED}</div>`
         : `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`;
     const sep = t => t ? `<div style="text-align:center;color:#8e8e93;font-size:11px;margin:6px 0;">${esc(t)}</div>` : '';
     const bubbles = groups.map(g => sep(g.time) + g.msgs.map(x => bubble(x, g)).join('')).join('');
-    const lastOut = r.msgs.length && r.msgs[r.msgs.length - 1].out;
+    const real = r.msgs.filter(x => !x.sys);
+    const lastOut = real.length && real[real.length - 1].out;
     const footer = blockedMe && lastOut
         ? '<div style="color:#ff3b30;font-size:11px;text-align:right;">Not Delivered</div>'
         : iBlocked
-            ? '<div style="text-align:center;color:#8e8e93;font-size:12px;margin-top:8px;">You have blocked this contact. <span style="color:#0a84ff;">Unblock</span></div>'
+            ? '<div style="text-align:center;color:#8e8e93;font-size:12px;margin-top:8px;"><span style="color:#0a84ff;">Unblock this contact</span></div>'
             : '<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div>';
     return PHONE_OPEN
         + `${HEADER_OPEN}<div style="display:flex;justify-content:center;margin:0 0 6px 0;">${pfpHtml(r.cp, r.contact, 44)}</div><b>${esc(r.title)}</b><br><span style="color:#8e8e93;font-size:12px;">${esc(r.time || '')}</span></div>`
@@ -951,6 +962,7 @@ function staticScripts() {
     return [
         script('SMS enviada (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^>> ?(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '⇢ '),
         script('SMS remetente (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^@(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '＠'),
+        script('SMS bloqueio (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?[^\n]*?)\[\[(?=\s*(?:un)?block\s*:[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '[[⛔'),
         script('SMS', String.raw`/^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi`,
             MOUNT('sms', ARG(1) + '<span class="pui-arg" style="display:none;white-space:pre;">$2</span>')),
         script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|[^\]]*)?\]\]$/gmi`,
