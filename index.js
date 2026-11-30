@@ -345,8 +345,17 @@ const APPS = {
 const IOS_FONT = "font-family:-apple-system,'SF Pro Display','SF Pro Text','Helvetica Neue',Roboto,Arial,sans-serif;";
 const APP_KEYS = { instagram: 'instagram', x: 'x', twitter: 'x', messages: 'messages', imessage: 'messages', sms: 'messages', whatsapp: 'whatsapp', spotify: 'spotify', mail: 'mail', gmail: 'gmail', phone: 'phone', 'missed call': 'phone', calendar: 'calendar', tinder: 'tinder', discord: 'discord' };
 
+/* icons shipped inside the extension folder (icons/<key>.png), used when none was picked in the panel */
+const BUNDLED_ICONS = {};
+async function loadBundledIcons() {
+    for (const key of ['instagram', 'x', 'spotify', 'messages', 'whatsapp', 'phone', 'mail', 'gmail', 'discord', 'tinder', 'calendar']) {
+        const url = new URL(`./icons/${key}.png`, import.meta.url).href;
+        try { const r = await fetch(url, { method: 'HEAD' }); if (r.ok) BUNDLED_ICONS[key] = url; } catch { /* no bundled icon */ }
+    }
+}
+
 function appIcon(key, size) {
-    const custom = S().icons?.[key];
+    const custom = S().icons?.[key] || BUNDLED_ICONS[key];
     const r = Math.round(size * 0.24);
     if (custom) return `<img src="${esc(custom)}" alt="" style="display:block;width:${size}px;height:${size}px;border-radius:${r}px;object-fit:cover;flex-shrink:0;">`;
     const app = APPS[key] || APPS.messages;
@@ -363,7 +372,7 @@ function renderLock(nameRaw, time, date, body) {
         const mm = line.match(/^(?:♪|♫|music:|song:)\s*(.+)$/i);
         if (mm) {
             const [title, artist] = mm[1].split(/\s+[—–-]\s+/);
-            const sp = S().icons?.spotify;
+            const sp = S().icons?.spotify || BUNDLED_ICONS.spotify;
             music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
                 + '<div style="display:flex;gap:12px;align-items:center;">'
                 + `<div style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
@@ -1073,6 +1082,7 @@ jQuery(async () => {
     }
 
     initComposer();
+    loadBundledIcons().then(() => { renderIcons(); if (Object.keys(BUNDLED_ICONS).length) refreshMounts(); });
 
     const chatEl = document.getElementById('chat');
     if (chatEl) new MutationObserver(() => fillMounts()).observe(chatEl, { childList: true, subtree: true });
