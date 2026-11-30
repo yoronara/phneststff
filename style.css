@@ -32,3 +32,9 @@
 .pui-modal .pui-active { outline: 2px solid #de7670; }
 .pui-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .pui-opt { aspect-ratio: 1/1; border-radius: 8px; background: #222 center/cover no-repeat; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.8em; cursor: pointer; border: 1px solid var(--SmartThemeBorderColor); }
+
+/* app icons */
+#phone_ui_settings .pui-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin: 4px 0; }
+#phone_ui_settings .pui-icon-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.75em; }
+#phone_ui_settings .pui-icon-img { cursor: pointer; }
+#phone_ui_settings .pui-icon-del { position: absolute; top: -4px; right: 4px; font-size: 0.9em; cursor: pointer; opacity: 0.8; }

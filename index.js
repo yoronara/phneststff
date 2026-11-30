@@ -32,6 +32,7 @@ const DEFAULT_SETTINGS = {
     instructionsDepth: 4,
     injectReminder: true,
     reminderDepth: 1,
+    icons: {},
     people: [],
 };
 
@@ -341,45 +342,74 @@ const APPS = {
     phone: ['#34c759,#30b350', 'phone', 'Phone'], 'missed call': ['#34c759,#30b350', 'phone', 'Missed call'],
     calendar: ['#ff3b30,#e0352b', 'calendar', 'Calendar'], tinder: ['#fd297b,#ff655b', 'flame', 'Tinder'], discord: ['#5865f2,#4752c4', 'game', 'Discord'],
 };
+const IOS_FONT = "font-family:-apple-system,'SF Pro Display','SF Pro Text','Helvetica Neue',Roboto,Arial,sans-serif;";
+const APP_KEYS = { instagram: 'instagram', x: 'x', twitter: 'x', messages: 'messages', imessage: 'messages', sms: 'messages', whatsapp: 'whatsapp', spotify: 'spotify', mail: 'mail', gmail: 'gmail', phone: 'phone', 'missed call': 'phone', calendar: 'calendar', tinder: 'tinder', discord: 'discord' };
+
+function appIcon(key, size) {
+    const custom = S().icons?.[key];
+    const r = Math.round(size * 0.24);
+    if (custom) return `<img src="${esc(custom)}" alt="" style="display:block;width:${size}px;height:${size}px;border-radius:${r}px;object-fit:cover;flex-shrink:0;">`;
+    const app = APPS[key] || APPS.messages;
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:${r}px;flex-shrink:0;background:linear-gradient(135deg,${app[0]});color:#fff;">${SVG(ICON[app[1]], Math.round(size * 0.55))}</span>`;
+}
+
 function renderLock(nameRaw, time, date, body) {
     const owner = findPerson(nameRaw);
     const wall = owner?.wallpaper ? `url(&quot;${esc(owner.wallpaper)}&quot;) center/cover no-repeat,` : '';
-    const glass = 'background:rgba(30,30,32,.55);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-radius:18px;';
+    const glass = 'background:rgba(40,40,46,.42);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);border:1px solid rgba(255,255,255,.08);';
     let music = ''; const notes = [];
-    for (const raw of String(body || '').split('\n')) {
-        const line = raw.trim(); if (!line) continue;
+    const lines = String(body || '').split('\n').map(l => l.trim()).filter(Boolean);
+    for (const line of lines) {
         const mm = line.match(/^(?:♪|♫|music:|song:)\s*(.+)$/i);
         if (mm) {
             const [title, artist] = mm[1].split(/\s+[—–-]\s+/);
-            music = `<div style="${glass}padding:12px;margin:0 12px 10px;display:flex;gap:10px;align-items:center;">`
-                + `<div style="width:44px;height:44px;border-radius:8px;flex-shrink:0;background:linear-gradient(135deg,#1db954,#0f5132);display:flex;align-items:center;justify-content:center;">${SVG(ICON.note, 22)}</div>`
-                + `<div style="min-width:0;flex:1;"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:12px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div>`
-                + '<div style="height:3px;border-radius:2px;background:rgba(255,255,255,.25);margin-top:6px;"><div style="width:38%;height:3px;border-radius:2px;background:#fff;"></div></div>'
-                + `<div style="display:flex;justify-content:center;gap:22px;margin-top:6px;">${SVG(ICON.prev, 16, true)}${SVG(ICON.pause, 16, true)}${SVG(ICON.next, 16, true)}</div></div></div>`;
+            const sp = S().icons?.spotify;
+            music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
+                + '<div style="display:flex;gap:12px;align-items:center;">'
+                + `<div style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
+                + `<div style="min-width:0;flex:1;"><div style="font-size:16px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:14px;line-height:18px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div></div>`
+                + (sp ? `<img src="${esc(sp)}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;align-self:flex-start;">` : `<span style="align-self:flex-start;opacity:.7;">${SVG(ICON.note, 18)}</span>`)
+                + '</div>'
+                + '<div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:11px;opacity:.6;font-variant-numeric:tabular-nums;"><span>1:12</span><div style="flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;"><div style="width:36%;height:100%;background:rgba(255,255,255,.9);"></div></div><span>-2:31</span></div>'
+                + `<div style="display:flex;justify-content:center;align-items:center;gap:42px;margin-top:8px;">${SVG(ICON.prev, 26, true)}${SVG(ICON.pause, 32, true)}${SVG(ICON.next, 26, true)}</div>`
+                + '</div>';
             continue;
         }
         const nm = line.match(/^!\s*([^:]+):\s*(.+)$/);
         if (!nm) continue;
         const src = nm[1].trim(); const text = nm[2].trim();
-        const app = APPS[src.toLowerCase()];
-        const person = app ? null : findPerson(src);
-        const icon = app
-            ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;flex-shrink:0;background:linear-gradient(135deg,${app[0]});color:#fff;">${SVG(ICON[app[1]], 19)}</span>`
-            : pfpHtml(person, src, 34);
-        const label = app ? app[2] : 'Messages';
-        const title = app ? '' : `<b>${esc(person?.name || src)}</b><br>`;
-        notes.push(`<div style="${glass}padding:10px 12px;margin:0 12px 8px;display:flex;gap:10px;align-items:flex-start;">${icon}`
-            + `<div style="min-width:0;flex:1;font-size:13px;line-height:17px;"><div style="display:flex;justify-content:space-between;opacity:.7;font-size:11px;"><span>${label}</span><span>now</span></div>${title}${esc(text)}</div></div>`);
+        const key = APP_KEYS[src.toLowerCase()];
+        const person = key ? null : findPerson(src);
+        let icon, title, msg = text;
+        if (key) {
+            icon = appIcon(key, 40);
+            title = APPS[key][2];
+        } else {
+            icon = `<div style="position:relative;flex-shrink:0;">${pfpHtml(person, src, 40)}<span style="position:absolute;right:-4px;bottom:-4px;">${appIcon('messages', 18)}</span></div>`;
+            title = person?.name || src;
+        }
+        notes.push({ icon, title, msg });
     }
-    return `<div style="position:relative;width:280px;max-width:100%;aspect-ratio:9/19.5;border-radius:38px;margin:8px 0;overflow:hidden;border:6px solid #111;background:${wall}linear-gradient(160deg,#3a2a4a,#141418 60%,#0b0b0d);color:#fff;${FONT}display:flex;flex-direction:column;">`
-        + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,0) 35%,rgba(0,0,0,.35));"></div>'
-        + `<div style="position:relative;display:flex;justify-content:space-between;align-items:center;padding:12px 22px 0;">${SVG(ICON.signal, 15)}<span style="width:84px;height:22px;border-radius:12px;background:#000;"></span>${SVG(ICON.battery, 18)}</div>`
-        + `<div style="position:relative;text-align:center;margin-top:8px;">${SVG(ICON.lock, 16)}</div>`
-        + `<div style="position:relative;text-align:center;font-size:15px;font-weight:600;margin-top:4px;opacity:.9;">${esc(date || '')}</div>`
-        + `<div style="position:relative;text-align:center;font-size:72px;line-height:80px;font-weight:300;letter-spacing:-2px;">${esc(time || '')}</div>`
-        + '<div style="position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:8px;">' + music + notes.join('') + '</div>'
-        + `<div style="position:relative;display:flex;justify-content:space-between;padding:0 26px 10px;"><span style="width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;">${SVG(ICON.flash, 18)}</span><span style="width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;">${SVG(ICON.camera, 18)}</span></div>`
-        + '<div style="position:relative;width:110px;height:4px;border-radius:3px;background:#fff;margin:0 auto 8px;"></div>'
+    // iOS stacks: show up to 4, the rest as a stack under the last one
+    const shown = notes.slice(-(music ? 3 : 5)).reverse();
+    const extra = notes.length - shown.length;
+    const noteHtml = shown.map((n, i) => `<div style="${glass}border-radius:22px;padding:12px 14px;margin:0 14px 8px;display:flex;gap:12px;align-items:center;${i === shown.length - 1 && extra > 0 ? 'box-shadow:0 7px 0 -3px rgba(60,60,66,.55),0 13px 0 -6px rgba(60,60,66,.35);margin-bottom:18px;' : ''}">${n.icon}`
+        + `<div style="min-width:0;flex:1;"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><b style="font-size:15px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(n.title)}</b><span style="font-size:12px;opacity:.55;flex-shrink:0;">${i === 0 ? 'now' : `${i * 2 + 1}m ago`}</span></div>`
+        + `<div style="font-size:14px;line-height:19px;opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${esc(n.msg)}</div></div></div>`).join('')
+        + (extra > 0 ? `<div style="text-align:center;font-size:12px;opacity:.6;margin:-6px 0 8px;">${extra} more notification${extra > 1 ? 's' : ''}</div>` : '');
+    const bars = '<svg width="18" height="12" viewBox="0 0 18 12" fill="#fff"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>';
+    const wifi = '<svg width="16" height="12" viewBox="0 0 16 12" fill="#fff"><path d="M8 12 5.6 9.3a3.4 3.4 0 0 1 4.8 0zM3.3 6.9a6.6 6.6 0 0 1 9.4 0l-1.5 1.6a4.4 4.4 0 0 0-6.4 0zM.9 4.4a10 10 0 0 1 14.2 0l-1.5 1.6a7.8 7.8 0 0 0-11.2 0z"/></svg>';
+    const batt = '<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="#fff" stroke-opacity=".45"/><rect x="2" y="2" width="16" height="9" rx="2" fill="#fff"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" fill="#fff" fill-opacity=".45"/></svg>';
+    const circle = 'width:50px;height:50px;border-radius:50%;background:rgba(30,30,34,.45);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);display:flex;align-items:center;justify-content:center;';
+    return `<div style="position:relative;width:340px;max-width:100%;aspect-ratio:9/19.5;border-radius:48px;margin:10px 0;overflow:hidden;border:8px solid #0c0c0e;box-shadow:0 0 0 2px #2a2a2e,0 18px 40px rgba(0,0,0,.45);background:${wall}linear-gradient(165deg,#4a3358 0%,#23202c 45%,#0d0d10 100%);color:#fff;${IOS_FONT}display:flex;flex-direction:column;">`
+        + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28) 0%,rgba(0,0,0,0) 32%,rgba(0,0,0,0) 55%,rgba(0,0,0,.45) 100%);"></div>'
+        + `<div style="position:relative;display:flex;justify-content:space-between;align-items:center;padding:14px 26px 0;height:24px;font-size:14px;font-weight:600;"><span style="display:flex;gap:6px;align-items:center;">${bars}<span style="font-size:13px;">${esc(owner?.carrier || 'EE')}</span></span><span style="position:absolute;left:50%;top:10px;transform:translateX(-50%);width:110px;height:30px;border-radius:16px;background:#000;"></span><span style="display:flex;gap:6px;align-items:center;">${wifi}${batt}</span></div>`
+        + `<div style="position:relative;display:flex;justify-content:center;margin-top:18px;opacity:.9;">${SVG(ICON.lock, 18)}</div>`
+        + `<div style="position:relative;text-align:center;font-size:19px;font-weight:600;line-height:24px;margin-top:6px;opacity:.92;">${esc(date || '')}</div>`
+        + `<div style="position:relative;text-align:center;font-size:96px;line-height:100px;font-weight:600;letter-spacing:-3px;opacity:.95;font-variant-numeric:tabular-nums;">${esc(time || '')}</div>`
+        + '<div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:10px;overflow:hidden;">' + noteHtml + music + '</div>'
+        + `<div style="position:relative;display:flex;justify-content:space-between;align-items:center;padding:4px 40px 12px;"><span style="${circle}">${SVG(ICON.flash, 22)}</span><span style="${circle}">${SVG(ICON.camera, 22)}</span></div>`
+        + '<div style="position:relative;width:134px;height:5px;border-radius:3px;background:#fff;margin:0 auto 9px;"></div>'
         + '</div>';
 }
 
@@ -822,6 +852,10 @@ function settingsHtml() {
       <label>Profundidade do lembrete <input type="number" min="0" max="50" class="text_pole" id="phone_ui_rdepth"></label>
     </div>
     <hr>
+    <b>Ícones dos apps</b>
+    <div class="pui-small">Toque pra escolher o ícone de cada app (aparece nas notificações da tela de bloqueio e no player). Sem ícone, usa um desenho simples.</div>
+    <div id="phone_ui_icons" class="pui-icons"></div>
+    <hr>
     <div class="pui-small">Toque na bolinha pra trocar a foto de perfil e na setinha pra abrir insta, X e fotos.</div>
     <div id="phone_ui_people"></div>
     <div class="pui-row">
@@ -877,6 +911,23 @@ function bindSettings() {
         input.click();
     });
     renderPeople();
+    renderIcons();
+}
+
+const ICON_LIST = [['instagram', 'Instagram'], ['x', 'X'], ['spotify', 'Spotify'], ['messages', 'Mensagens'], ['whatsapp', 'WhatsApp'], ['phone', 'Telefone'], ['mail', 'Mail'], ['gmail', 'Gmail'], ['discord', 'Discord'], ['tinder', 'Tinder'], ['calendar', 'Calendário']];
+function renderIcons() {
+    const s = S(); s.icons = s.icons || {};
+    const box = $('#phone_ui_icons').empty();
+    for (const [key, label] of ICON_LIST) {
+        const tile = $(`<div class="pui-icon-tile"><div class="pui-icon-img"></div><span>${label}</span><div class="pui-icon-del fa-solid fa-xmark" title="Tirar"></div></div>`);
+        tile.find('.pui-icon-img').html(appIcon(key, 44)).on('click', async () => {
+            const [f] = await pickFiles(false); if (!f) return;
+            const path = await uploadFile(f, 256);
+            if (path) { s.icons[key] = path; renderIcons(); changed(); }
+        });
+        tile.find('.pui-icon-del').toggle(!!s.icons[key]).on('click', () => { delete s.icons[key]; renderIcons(); changed(); });
+        box.append(tile);
+    }
 }
 
 
