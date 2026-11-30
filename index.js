@@ -525,7 +525,7 @@ function fillMounts(root = document) {
     root.querySelectorAll('.mes_text [class*="pui-mount"]').forEach(el => {
         if (el.dataset.puiDone === '1') return;
         const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match)\b/) || [])[1];
-        const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => s.textContent);
+        const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => (s.textContent || '').trim());
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
         try {
@@ -534,8 +534,8 @@ function fillMounts(root = document) {
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
-            if (type === 'date') html = renderDate(a[0], a[1], a[2], a[3]);
-            if (type === 'match') html = renderMatch(a[0], a[1]);
+            if (type === 'date') html = renderDate(a[0], a[1] || '', a[2] || '', a[3] || '');
+            if (type === 'match') html = a[1] ? renderMatch(a[0], a[1]) : renderMatch('', a[0]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
         if (html) { el.innerHTML = html; el.dataset.puiDone = '1'; el.style.display = 'block'; }
     });
@@ -594,9 +594,9 @@ function staticScripts() {
             '\n<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div></div></div>'),
         script('Tela de bloqueio', String.raw`/^\[\[lock:([^|\]]+)\|([^|\]]*)\|([^\]]*)\]\]\n((?:(?!\[\[\/lock\]\])[^\n]*\n)*?)\[\[\/lock\]\]$/gmi`,
             MOUNT('lock', ARG(1) + ARG(2) + ARG(3) + '<span class="pui-arg" style="display:none;white-space:pre;">$4</span>')),
-        script('App de namoro', String.raw`/\[\[(?:date|dating|tinder):([^|\]]+)\|([^|\]]*)\|([^|\]]*)(?:\|([^\]]*))?\]\]/gi`,
+        script('App de namoro', String.raw`/\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('date', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
-        script('Match', String.raw`/\[\[match:([^|\]]+)\|([^\]]+)\]\]/gi`,
+        script('Match', String.raw`/\[\[\s*match\s*:\s*([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('match', ARG(1) + ARG(2))),
         script('Post no X', String.raw`/\[\[x:([^|\]]+)\|([^|\]]*)\|([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('x', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
