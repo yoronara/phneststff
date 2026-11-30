@@ -417,7 +417,10 @@ function resolveSms(headerInner, body, msg) {
     const msgs = items.map(x => ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
     let saved = same(h.contact, contact) ? h.saved : '';
     if (saved && (same(saved, ownerName) || same(saved, contact))) saved = '';
-    const title = saved || savedName(owner, contact) || cp?.name || contact;
+    // the bot often copies the name the OTHER phone uses (Jin's ❤ for Simon) into Simon's phone: ignore that
+    if (saved && saved === savedName(cp, ownerName)) saved = '';
+    // what is saved in the panel for this phone always wins over what the bot wrote
+    const title = savedName(owner, contact) || saved || cp?.name || contact;
     return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName: owner?.name || ownerName, msgs, same };
 }
 
@@ -965,7 +968,7 @@ TEXT MESSAGES:
 [[/sms]]
 Rule: the phone on screen belongs to whoever sends the message, and the header is the person receiving it. If Simon texts Jin, it is Simon's phone and the header is Jin. If Jin texts Simon, it is Jin's phone and the header is Simon. In a back-and-forth, it is the phone of whoever sent the last message.
 Start every message line with @ and the real name of whoever sent it ("@Simon:", "@Jin:"), always with the @. The app works out the sides and the pictures from these names.
-Optional: how the sender saved the receiver in their phone goes in the middle: [[sms:Jin|the IT girl|Today 23:41]]. Every phone has its own contact names. If a name is listed under "Contacts saved in each phone" below, use that one; otherwise you may invent one fitting how the sender feels about them, and it will be remembered. The time is always the last field. Lock screen notifications can use it too: ! Simon|❤: message.
+Optional: how the sender saved the receiver in their phone goes in the middle: [[sms:Jin|the IT girl|Today 23:41]]. Every phone has its own contact names. Never copy the name from the other person's phone: if Jin saved Simon as "❤", that heart is only on Jin's phone, not how Simon saved Jin. If a name is listed under "Contacts saved in each phone" below, use that one; otherwise you may invent one fitting how the sender feels about them, and it will be remembered. The time is always the last field. Lock screen notifications can use it too: ! Simon|❤: message.
 
 GROUP CHATS:
 [[grupo:Group name|4 members]]
