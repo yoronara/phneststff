@@ -1263,7 +1263,8 @@ function placeComposerBtn() {
         bar.id = 'pui_bar';
         const form = document.getElementById('send_form');
         if (!form) return false;
-        form.insertBefore(bar, form.firstChild);
+        form.classList.add('pui-has-bar');
+        form.appendChild(bar);
     }
     if (btn.parentElement !== bar) bar.appendChild(btn);
     return false;
