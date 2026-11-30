@@ -357,7 +357,7 @@ function parseSmsHeader(inner, fallbackOwner) {
 // works out the whole chat: whose phone, who is the contact, which side each line goes
 function resolveSms(headerInner, body, msg) {
     const lines = String(body || '').split('\n').map(l => l.trim()).filter(l => l && !/^delivered$/i.test(l));
-    const senders = lines.map(l => l.match(/^@?([^:\n]{1,40}?):\s?/)?.[1]?.trim()).filter(n => n && findPerson(n));
+    const senders = lines.map(l => l.match(/^[@＠]?([^:\n]{1,40}?):\s?/)?.[1]?.trim()).filter(n => n && findPerson(n));
     const headerNames = String(headerInner).split('|').map(x => x.trim());
     const h = parseSmsHeader(headerInner, smsDefaultOwner(msg, [...headerNames, ...senders]))
         || { contact: headerInner, saved: '', time: '', ownerName: '', owner: smsDefaultOwner(msg, senders) };
@@ -368,7 +368,7 @@ function resolveSms(headerInner, body, msg) {
     for (const line of lines) {
         let m = line.match(/^(>>|::|<<|⇢)\s?(.*)$/);
         if (m) { msgs.push({ out: m[1] === '>>' || m[1] === '⇢', text: m[2] }); continue; }
-        m = line.match(/^@?([^:\n]{1,40}?):\s?(.+)$/);
+        m = line.match(/^[@＠]?([^:\n]{1,40}?):\s?(.+)$/);
         if (m && (findPerson(m[1].trim()) || isOwner(m[1].trim()) || slug(m[1]) === slug(h.contact))) {
             const out = isOwner(m[1].trim());
             if (!out) otherNames.push(m[1].trim());
@@ -795,6 +795,7 @@ const MOUNT = (type, args) => `<div class="pui-mount pui-${type}" style="display
 function staticScripts() {
     return [
         script('SMS enviada (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^>> ?(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '⇢ '),
+        script('SMS remetente (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^@(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '＠'),
         script('SMS', String.raw`/^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi`,
             MOUNT('sms', ARG(1) + '<span class="pui-arg" style="display:none;white-space:pre;">$2</span>')),
         script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|[^\]]*)?\]\]$/gmi`,
@@ -909,10 +910,10 @@ Whenever a character reads, sends or shows something on a phone or computer, sho
 
 TEXT MESSAGES (header fields always in this order: contact's real name | saved as | time | phone owner):
 [[sms:Simon|❤|Today 23:41|Jin]]
-Simon: you up?
-Jin: yeah
+@Simon: you up?
+@Jin: yeah
 [[/sms]]
-Start every message line with the real name of whoever sent it ("Simon:", "Jin:"). The header is always the OTHER person in the chat, never the phone owner: on Jin's phone the header is Simon even when Simon is the one texting. The app puts the owner's messages on the right and shows the contact's picture.
+Start every message line with @ and the real name of whoever sent it ("@Simon:", "@Jin:"), always with the @. The header is always the OTHER person in the chat, never the phone owner: on Jin's phone the header is Simon even when Simon is the one texting. The app puts the owner's messages on the right and shows the contact's picture.
 "Phone owner" is whose phone is on screen in this scene: the person holding it, reading or typing on it. Always write it. If {{char}} is the one texting or reading, it is {{char}}'s phone and the header is the person he is texting. "Saved as" is how THAT phone's owner saved that contact (a nickname, an emoji, a joke, or just the name), fitting how the owner feels about them; every phone has its own contact names, so the same person can be saved differently in different phones. E.g. [[sms:Simon|❤|Today 23:41|Jin]] is Jin's phone, her chat with Simon, shown only as the heart; [[sms:Jin|Jin|Today 23:42|Simon]] is Simon's phone, his chat with Jin. If a name is listed under "Contacts saved in each phone" below, always use that one; otherwise invent one and it will be remembered. The time is always the third field, never the second. The same works for lock screen notifications: ! Simon|❤: message.
 
 GROUP CHATS:
@@ -955,7 +956,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Contact|Saved as|time|Phone owner]] / Sender name: message / [[/sms]] (header = the other person, never the phone owner), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Contact|Saved as|time|Phone owner]] / @Sender: message / [[/sms]] (header = the other person, never the phone owner), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
