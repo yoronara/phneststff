@@ -277,10 +277,31 @@ function assignIds(text) {
     return { text, changed };
 }
 
+// fills empty dating profile fields from what the bot wrote in [[date:...]] tags
+function learnDating(text) {
+    const re = /\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi;
+    let learned = false; let m;
+    while ((m = re.exec(text))) {
+        const p = findPerson(m[1].trim());
+        if (!p) continue;
+        ensureDating(p);
+        const d = p.dating;
+        for (const [k, v] of [['age', m[2]], ['dist', m[3]], ['bio', m[4]]]) {
+            const val = (v || '').trim();
+            if (val && !String(d[k] || '').trim()) { d[k] = val; learned = true; }
+        }
+    }
+    if (learned) {
+        saveSettingsDebounced(); syncPrompt();
+        if ($('#phone_ui_people').length) renderPeople();
+    }
+}
+
 async function onMessage(mesId) {
     const ctx = getContext();
     const msg = ctx.chat?.[mesId];
     if (!msg?.mes) return;
+    try { learnDating(msg.mes); } catch (e) { console.error('[PhoneUI] learnDating', e); }
     const { text, changed } = assignIds(msg.mes);
     if (!changed) return;
     msg.mes = text;
@@ -659,7 +680,8 @@ function buildInstructions() {
         if (p.dating?.enabled) {
             const d = p.dating;
             const info = [d.age && `age ${d.age}`, d.dist, d.job, d.bio && `bio "${String(d.bio).split('\n').join(' / ')}"`].filter(Boolean).join(', ');
-            bits.push(`has a dating app profile${info ? ` (${info})` : ''}`);
+            const missing = [!d.age && 'age', !d.dist && 'distance', !d.bio && 'bio'].filter(Boolean);
+            bits.push(`has a dating app profile${info ? ` (${info})` : ''}${missing.length ? `; ${missing.join(', ')} not set yet: invent ${missing.length > 1 ? 'them' : 'it'} in the tag the first time, fitting who they are` : ''}`);
         }
         if (!bits.length) continue;
         lines.push(`- ${p.name}: ${bits.join('; ')}. Use "${p.name}" in the tags; the app fills in the right handle and picture.`);
@@ -728,6 +750,7 @@ The ♪ line (music playing) and the ! lines (notifications, "Source: text") are
 
 DATING APP (one line each), only for people listed below as having a dating app profile.
 A profile someone is swiping on: [[date:Sarah]] (the app fills in her saved age, photos and bio).
+If that person's profile says something is not set yet, write the full tag once, inventing what is missing: [[date:Sarah|27|3 km away|bio written by her, in her own voice]]. The app saves it, so later [[date:Sarah]] is enough.
 A match: [[match:Jin|Simon]] (phone owner first, then the person they matched with).
 Use the real character names, never the words Name, Phone owner or Other person.
 
