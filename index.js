@@ -682,7 +682,7 @@ function renderX(nameRaw, time, text, statsText, seed, photoId) {
     const display = x?.display || person?.name || nameRaw;
     const user = x?.user || slug(nameRaw);
     const st = fillStats(parseStats(statsText), x?.followers || '150', seed, 'x');
-    const stat = (icon, n) => `<span style="display:inline-flex;align-items:center;gap:5px;">${SVG(ICON[icon], 17)}${n ? fmt(n) : ''}</span>`;
+    const stat = (icon, n) => `<span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;">${SVG(ICON[icon], 17)}${n ? fmt(n) : ''}</span>`;
     return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px auto;${FONT}">`
         + `<div style="display:flex;gap:10px;align-items:center;font-size:15px;line-height:20px;">${pfpHtml(person, display, 36)}<div style="min-width:0;"><b>${esc(display)}</b><br><span style="color:#71767b;">@${esc(user)} · ${esc(time || 'now')}</span></div></div>`
         + (text ? `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>` : '<div style="height:10px;"></div>')
@@ -907,8 +907,8 @@ function renderProfile(nameRaw) {
     const posts = fmt(parseCount(ig.posts) + added);
     return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px auto;${FONT}overflow:hidden;">`
         + `<div style="padding:12px 14px;font-size:16px;line-height:22px;font-weight:700;border-bottom:1px solid #262626;">${esc(ig.user)}</div>`
-        + `<div style="display:flex;align-items:center;gap:20px;padding:14px;">${pfpHtml(person, person.name, 76)}`
-        + `<div style="display:flex;flex:1;justify-content:space-around;text-align:center;font-size:13px;line-height:18px;"><div><b style="font-size:16px;">${posts}</b><br>posts</div><div><b style="font-size:16px;">${esc(ig.followers)}</b><br>followers</div><div><b style="font-size:16px;">${esc(ig.following)}</b><br>following</div></div></div>`
+        + `<div style="display:flex;align-items:center;gap:12px;padding:14px 12px;">${pfpHtml(person, person.name, 68)}`
+        + `<div style="display:flex;flex:1 1 0;min-width:0;justify-content:space-around;gap:4px;text-align:center;line-height:18px;"><div style="flex:1 1 0;min-width:0;overflow:hidden;"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${posts}</b><span style="display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">posts</span></div><div style="flex:1 1 0;min-width:0;overflow:hidden;"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ig.followers)}</b><span style="display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">followers</span></div><div style="flex:1 1 0;min-width:0;overflow:hidden;"><b style="display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ig.following)}</b><span style="display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">following</span></div></div></div>`
         + `<div style="padding:0 14px;font-size:14px;line-height:20px;">${bio}</div>`
         + `<div style="display:flex;gap:6px;padding:12px 14px;font-size:14px;line-height:20px;text-align:center;font-weight:600;">${BUTTONS[ig.button] || BUTTONS.follow}</div>`
         + (hl.length ? '<div style="display:flex;gap:14px;padding:4px 14px 12px;font-size:11px;line-height:14px;text-align:center;">' + hl.map(h => `<div><div style="width:56px;height:56px;border-radius:50%;border:1px solid #363636;background:#1a1a1a;margin-bottom:4px;"></div>${esc(h)}</div>`).join('') + '</div>' : '')
