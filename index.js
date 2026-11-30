@@ -40,7 +40,20 @@ function S() { return extension_settings[KEY]; }
 
 function newId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
-function migratePerson(p) {
+function migratePerson(p) { return ensureDating(migrateOld(p)); }
+
+function ensureDating(p) {
+    if (!p.dating) {
+        const old = (p.photos || []).filter(ph => ph.use === 'dating');
+        p.dating = emptyDating(old.length > 0);
+        p.dating.photos = old.map(ph => ph.src).filter(Boolean);
+        p.photos = (p.photos || []).filter(ph => ph.use !== 'dating');
+    }
+    p.dating.photos = p.dating.photos || [];
+    return p;
+}
+
+function migrateOld(p) {
     if (p.ig || p.photos) return p;
     const ins = p.insta;
     const out = {
@@ -59,6 +72,9 @@ function migratePerson(p) {
 
 function emptyIg(name, enabled = true) {
     return { enabled, user: slug(name), display: name, bio: '', posts: '0', followers: '0', following: '0', highlights: [], button: 'follow', note: '' };
+}
+function emptyDating(enabled = true) {
+    return { enabled, age: '', dist: '', job: '', bio: '', photos: [] };
 }
 function emptyX(name, enabled = true) {
     return { enabled, user: slug(name) + '_', display: name, followers: '100' };
@@ -426,10 +442,8 @@ function renderLock(nameRaw, time, date, body) {
 /* ---------- dating app ---------- */
 function datingPhotos(person) {
     if (!person) return [];
-    const ph = person.photos || [];
-    const dating = ph.filter(p => p.src && photoUse(p) === 'dating');
-    const pics = dating.length ? dating : ph.filter(p => p.src && photoUse(p) === 'profile');
-    const list = pics.map(p => p.src);
+    const own = (person.dating?.photos || []).filter(Boolean);
+    const list = own.length ? [...own] : (person.photos || []).filter(p => p.src && photoUse(p) === 'profile').map(p => p.src);
     if (!list.length && person.pfp) list.push(person.pfp);
     return list.slice(0, 5);
 }
@@ -440,6 +454,9 @@ function roundBtn(size, color, inner) {
 function renderDate(nameRaw, age, dist, bio) {
     const person = findPerson(nameRaw);
     const name = person?.name || nameRaw;
+    const d = person?.dating || {};
+    age = age || d.age || ''; dist = dist || d.dist || ''; bio = bio || d.bio || '';
+    const job = d.job || '';
     const pics = datingPhotos(person);
     const main = pics[0];
     const photo = main
@@ -460,6 +477,7 @@ function renderDate(nameRaw, age, dist, bio) {
         + `<div style="position:absolute;left:16px;right:16px;bottom:14px;">`
         + `<div style="font-size:30px;font-weight:800;line-height:34px;">${esc(name)} <span style="font-weight:400;">${esc(age || '')}</span></div>`
         + (dist ? `<div style="display:flex;align-items:center;gap:5px;font-size:14px;opacity:.85;margin-top:4px;">${SVG(pin, 15)}${esc(dist)}</div>` : '')
+        + (job ? `<div style="display:flex;align-items:center;gap:5px;font-size:14px;opacity:.85;margin-top:3px;">${SVG('M4 8h16v11H4zM9 8V5h6v3', 15)}${esc(job)}</div>` : '')
         + (bio ? `<div style="font-size:15px;line-height:20px;margin-top:8px;opacity:.95;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${esc(bio)}</div>` : '')
         + '</div></div>'
         + `<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:14px;">`
@@ -638,6 +656,11 @@ function buildInstructions() {
         const bits = [];
         if (p.ig?.enabled) bits.push(`Instagram @${p.ig.user} (${p.ig.followers} followers)`);
         if (p.x?.enabled) bits.push(`X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
+        if (p.dating?.enabled) {
+            const d = p.dating;
+            const info = [d.age && `age ${d.age}`, d.dist, d.job, d.bio && `bio "${String(d.bio).split('\n').join(' / ')}"`].filter(Boolean).join(', ');
+            bits.push(`has a dating app profile${info ? ` (${info})` : ''}`);
+        }
         if (!bits.length) continue;
         lines.push(`- ${p.name}: ${bits.join('; ')}. Use "${p.name}" in the tags; the app fills in the right handle and picture.`);
     }
@@ -703,9 +726,10 @@ PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 [[/lock]]
 The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
 
-DATING APP (one line each): a profile someone is swiping on: [[date:Name|age|distance|short bio]]
-A match between two people: [[match:Phone owner|Other person]]
-Example: [[date:Sarah|27|3 km away|gym, runs, bad decisions]]
+DATING APP (one line each), only for people listed below as having a dating app profile.
+A profile someone is swiping on: [[date:Sarah]] (the app fills in her saved age, photos and bio).
+A match: [[match:Jin|Simon]] (phone owner first, then the person they matched with).
+Use the real character names, never the words Name, Phone owner or Other person.
 
 INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the profile contains, as described below.
 
@@ -716,7 +740,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name|age|distance|bio]], [[match:Name|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -829,18 +853,20 @@ function renderBody(person) {
     person.ig = person.ig || emptyIg(person.name, false);
     person.x = person.x || emptyX(person.name, false);
     person.photos = person.photos || [];
+    ensureDating(person);
+    const app = (cls, icon, title, on) => `
+<div class="pui-app${on === false ? ' pui-off' : ''}">
+  <div class="pui-app-head">${on === undefined ? '' : `<input type="checkbox" class="pui-${cls}-on" title="Essa pessoa tem esse app?">`}<i class="${icon}"></i><b>${title}</b>${on === undefined ? '' : `<span class="pui-small pui-app-state">${on ? 'tem' : 'não tem'}</span>`}</div>
+  <div class="pui-${cls}"></div>
+</div>`;
     const box = $(`
 <div class="pui-igbox">
-  <div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>
-  <label class="checkbox_label"><input type="checkbox" class="pui-ig-on"> <b>Instagram</b></label>
-  <div class="pui-ig"></div>
-  <label class="checkbox_label"><input type="checkbox" class="pui-x-on"> <b>X / Twitter</b></label>
-  <div class="pui-x"></div>
-  <b>Fotos</b>
-  <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. Uma foto nunca sai duas vezes no mesmo chat.</div>
-  <div class="pui-photos"></div>
-  <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
+  ${app('phone', 'fa-solid fa-mobile-screen', 'Celular')}
+  ${app('ig', 'fa-brands fa-instagram', 'Instagram', !!person.ig.enabled)}
+  ${app('x', 'fa-brands fa-x-twitter', 'X / Twitter', !!person.x.enabled)}
+  ${app('dt', 'fa-solid fa-heart', 'App de namoro', !!person.dating.enabled)}
 </div>`);
+    box.find('.pui-phone').append(`<div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>`);
     box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
         const [f] = await pickFiles(false); if (!f) return;
         const path = await uploadFile(f, 1400);
@@ -849,6 +875,7 @@ function renderBody(person) {
     box.find('.pui-wall-del').on('click', () => { person.wallpaper = ''; renderPeople(); changed(); });
     box.find('.pui-ig-on').prop('checked', person.ig.enabled).on('change', function () { person.ig.enabled = this.checked; renderPeople(); changed(); });
     box.find('.pui-x-on').prop('checked', person.x.enabled).on('change', function () { person.x.enabled = this.checked; renderPeople(); changed(); });
+    box.find('.pui-dt-on').prop('checked', person.dating.enabled).on('change', function () { person.dating.enabled = this.checked; renderPeople(); changed(); });
     if (person.ig.enabled) {
         const ig = $(`
 <div>
@@ -875,6 +902,48 @@ function renderBody(person) {
         bindFields(x, person.x, changed);
         box.find('.pui-x').append(x);
     }
+    if (person.dating.enabled) {
+        const d = person.dating;
+        const dt = $(`
+<div>
+  <div class="pui-grid3"><input class="text_pole" data-k="age" placeholder="idade"><input class="text_pole" data-k="dist" placeholder="distância (ex: 3 km away)"><input class="text_pole" data-k="job" placeholder="trabalho (opcional)"></div>
+  <textarea class="text_pole" data-k="bio" rows="2" placeholder="Bio do perfil"></textarea>
+  <div class="pui-small">Fotos do perfil (até 5, a primeira é a principal). Toque numa foto pra trocar.</div>
+  <div class="pui-dt-photos"></div>
+  <div class="pui-small pui-tag">perfil: [[date:${esc(person.name)}]] · match: [[match:Dono do celular|${esc(person.name)}]]</div>
+</div>`);
+        bindFields(dt, d, changed);
+        const strip = dt.find('.pui-dt-photos');
+        d.photos.forEach((src, i) => {
+            const t = $(`<div class="pui-dt-thumb"><div class="pui-dt-del fa-solid fa-xmark" title="Remover"></div></div>`).css('background-image', `url("${src}")`);
+            t.on('click', async e => {
+                if ($(e.target).hasClass('pui-dt-del')) { d.photos.splice(i, 1); renderPeople(); changed(); return; }
+                const [f] = await pickFiles(false); if (!f) return;
+                const path = await uploadFile(f, 1080);
+                if (path) { d.photos[i] = path; renderPeople(); changed(); }
+            });
+            strip.append(t);
+        });
+        if (d.photos.length < 5) {
+            const add = $('<div class="pui-dt-thumb pui-dt-add" title="Adicionar fotos"><i class="fa-solid fa-plus"></i></div>');
+            add.on('click', async () => {
+                const files = (await pickFiles(true)).slice(0, 5 - d.photos.length);
+                for (const f of files) { const path = await uploadFile(f, 1080); if (path) d.photos.push(path); }
+                if (files.length) { renderPeople(); changed(); }
+            });
+            strip.append(add);
+        }
+        box.find('.pui-dt').append(dt);
+    }
+    if (person.ig.enabled || person.x.enabled) {
+        box.append($(`
+<div class="pui-app">
+  <div class="pui-app-head"><i class="fa-solid fa-images"></i><b>Fotos do Instagram e X</b></div>
+  <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. Uma foto nunca sai duas vezes no mesmo chat.</div>
+  <div class="pui-photos"></div>
+  <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
+</div>`));
+    }
     const photos = box.find('.pui-photos');
     person.photos.forEach((ph, i) => {
         const row = $(`
@@ -882,7 +951,7 @@ function renderBody(person) {
   <div class="pui-thumb" title="Trocar imagem"></div>
   <div class="pui-photo-main">
     <textarea class="text_pole" rows="2" placeholder="Descreva a foto pro bot (em inglês)"></textarea>
-    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option><option value="dating">Namoro</option></select>
+    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option></select>
   </div>
   <div class="pui-photo-btns">
     <div class="menu_button fa-solid fa-arrow-up" title="Subir"></div>
@@ -938,7 +1007,7 @@ function settingsHtml() {
     <div class="pui-small">Toque pra escolher o ícone de cada app (aparece nas notificações da tela de bloqueio e no player). Sem ícone, usa um desenho simples.</div>
     <div id="phone_ui_icons" class="pui-icons"></div>
     <hr>
-    <div class="pui-small">Toque na bolinha pra trocar a foto de perfil e na setinha pra abrir insta, X e fotos.</div>
+    <div class="pui-small">Toque na bolinha pra trocar a foto de perfil e na setinha pra abrir os apps de cada pessoa (celular, Instagram, X, app de namoro) e marcar quais ela tem.</div>
     <div id="phone_ui_people"></div>
     <div class="pui-row">
       <div class="menu_button" id="phone_ui_add"><i class="fa-solid fa-user-plus"></i> Adicionar pessoa</div>
@@ -959,7 +1028,7 @@ function bindSettings() {
     $('#phone_ui_idepth').val(s.instructionsDepth).on('input', function () { s.instructionsDepth = Number(this.value); changed(); });
     $('#phone_ui_rdepth').val(s.reminderDepth).on('input', function () { s.reminderDepth = Number(this.value); changed(); });
     $('#phone_ui_add').on('click', () => {
-        s.people.push({ name: '', aliases: [], pfp: '', ig: emptyIg('', false), x: emptyX('', false), photos: [] });
+        s.people.push({ name: '', aliases: [], pfp: '', ig: emptyIg('', false), x: emptyX('', false), dating: emptyDating(false), photos: [] });
         openCards.add(s.people.length - 1);
         renderPeople(); changed();
     });

@@ -39,3 +39,16 @@
 #phone_ui_settings .pui-icon-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.75em; }
 #phone_ui_settings .pui-icon-img { cursor: pointer; }
 #phone_ui_settings .pui-icon-del { position: absolute; top: -4px; right: 4px; font-size: 0.9em; cursor: pointer; opacity: 0.8; }
+
+/* seções de apps por pessoa */
+#phone_ui_settings .pui-app { border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+#phone_ui_settings .pui-app-head { display: flex; align-items: center; gap: 8px; }
+#phone_ui_settings .pui-app-head input { margin: 0; }
+#phone_ui_settings .pui-app-state { margin-left: auto; }
+#phone_ui_settings .pui-app.pui-off { opacity: 0.6; }
+#phone_ui_settings .pui-app.pui-off > div:not(.pui-app-head) { display: none; }
+#phone_ui_settings .pui-igbox { gap: 8px; }
+#phone_ui_settings .pui-dt-photos { display: flex; gap: 6px; flex-wrap: wrap; }
+#phone_ui_settings .pui-dt-thumb { position: relative; width: 60px; height: 80px; border-radius: 8px; background: #222 center/cover no-repeat; cursor: pointer; border: 1px solid var(--SmartThemeBorderColor); }
+#phone_ui_settings .pui-dt-add { display: flex; align-items: center; justify-content: center; border-style: dashed; }
+#phone_ui_settings .pui-dt-del { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; }
