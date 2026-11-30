@@ -360,8 +360,25 @@ function personOf(n) {
     return n ? (findPerson(n) || findPerson(n.split(/[\s.]+/)[0]) || null) : null;
 }
 
+// texts {{user}} already sent in their own messages: when the bot repeats them, they keep their sender
+const smsKey = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function userSentTexts() {
+    const map = new Map();
+    const re = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+    for (const m of getContext().chat || []) {
+        if (!m?.is_user || !m.mes || !/\[\[sms:/i.test(m.mes)) continue;
+        for (const b of String(m.mes).matchAll(re)) {
+            for (const it of parseSmsItems(b[1], b[2], m, true).items) {
+                const k = smsKey(it.text);
+                if (k.length >= 8) map.set(k, it.name);
+            }
+        }
+    }
+    return map;
+}
+
 // reads every line of an SMS block and works out who sent it
-function parseSmsItems(headerInner, body, msg) {
+function parseSmsItems(headerInner, body, msg, noLookup) {
     const lines = String(body || '').split('\n').map(l => l.trim()).filter(l => l && !/^delivered$/i.test(l));
     const h = parseSmsHeader(headerInner, null) || { contact: String(headerInner).split('|')[0].trim(), saved: '', time: '', ownerName: '' };
     const ctx = getContext();
@@ -376,7 +393,7 @@ function parseSmsItems(headerInner, body, msg) {
         let m = line.match(/^(>>|⇢)\s?(.*)$/);
         if (m) { items.push({ name: author, text: m[2] }); continue; }
         m = line.match(/^(::|<<)\s?(.*)$/);
-        if (m) { items.push({ name: canon(counterpart(author)), text: m[2] }); continue; }
+        if (m) { items.push({ name: canon(counterpart(author)), text: m[2], to: author }); continue; }
         const at = /^[@＠]/.test(line);
         m = line.match(/^[@＠]?\s*([^:\n]{1,40}?)\s*:\s?(.+)$/);
         if (m && (at || personOf(m[1]) || same(m[1], h.contact) || same(m[1], sides[0]) || same(m[1], sides[1]))) {
@@ -396,6 +413,11 @@ function parseSmsItems(headerInner, body, msg) {
         }
         items.push({ name: canon(counterpart(author)), text: line });
     }
+    // the bot repeating messages {{user}} wrote: those lines are {{user}}'s character's, whatever marker was used
+    if (!noLookup && msg?.is_user === false) {
+        const sent = userSentTexts();
+        if (sent.size) for (const it of items) { const who = sent.get(smsKey(it.text)); if (who) it.name = who; }
+    }
     return { h, items, same, sides };
 }
 
@@ -404,7 +426,8 @@ function parseSmsItems(headerInner, body, msg) {
 function resolveSms(headerInner, body, msg) {
     const { h, items, same, sides } = parseSmsItems(headerInner, body, msg);
     let ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
-    let contact = items.map(x => x.name).find(n => !same(n, ownerName));
+    let contact = items.map(x => x.name).find(n => !same(n, ownerName))
+        || items.map(x => x.to).find(n => n && !same(n, ownerName));
     if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
         : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     // a side character texting one of the two main characters: shown on the main character's phone
@@ -416,7 +439,7 @@ function resolveSms(headerInner, body, msg) {
     const cp = personOf(contact);
     const msgs = items.map(x => ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
     let saved = same(h.contact, contact) ? h.saved : '';
-    if (saved && (same(saved, ownerName) || same(saved, contact))) saved = '';
+    if (saved && (same(saved, ownerName) || same(saved, contact) || looksLikeTime(saved))) saved = '';
     // the bot often copies the name the OTHER phone uses (Jin's ❤ for Simon) into Simon's phone: ignore that
     if (saved && saved === savedName(cp, ownerName)) saved = '';
     // what is saved in the panel for this phone always wins over what the bot wrote
@@ -424,9 +447,10 @@ function resolveSms(headerInner, body, msg) {
     return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName: owner?.name || ownerName, msgs, same };
 }
 
-// fixes the field order of SMS headers ([[sms:Contact|Saved as|time|Owner]]) without adding anything
-function normalizeSms(text) {
-    return text.replace(/^\[\[sms:([^\]\n]+)\]\]$/gmi, (all, inner) => {
+// fixes the field order of SMS headers ([[sms:Contact|Saved as|time|Owner]]) without adding anything,
+// and writes every message line as "@Sender: text" so the bot copies the clear format from the chat
+function normalizeSms(text, msg) {
+    text = text.replace(/^\[\[sms:([^\]\n]+)\]\]$/gmi, (all, inner) => {
         const parts = String(inner).split('|').map(x => x.trim()).filter(Boolean);
         if (parts.length < 2 || parts.length > 4) return all;
         const h = parseSmsHeader(inner, null);
@@ -435,8 +459,14 @@ function normalizeSms(text) {
         if (h.saved || h.ownerName) fields.push(h.saved || '');
         fields.push(h.time);
         if (h.ownerName) fields.push(h.ownerName);
-        const out = `[[sms:${fields.map(x => x || findPerson(h.contact)?.name || h.contact).join('|')}]]`;
-        return out;
+        return `[[sms:${fields.map(x => x || findPerson(h.contact)?.name || h.contact).join('|')}]]`;
+    });
+    const block = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)(?=\[\[\/sms\]\]$)/gmi;
+    return text.replace(block, (all, inner, body) => {
+        if (!/^\s*(?:>>|::|<<)/m.test(body)) return all;
+        const { items } = parseSmsItems(inner, body, msg);
+        if (!items.length) return all;
+        return `[[sms:${inner}]]\n` + items.map(x => `@${x.name}: ${x.text}`).join('\n') + '\n';
     });
 }
 
@@ -512,7 +542,7 @@ async function fixChatSms() {
     (ctx.chat || []).forEach((msg, i) => {
         if (!msg?.mes || !/\[\[sms:/i.test(msg.mes)) return;
         let t;
-        try { t = normalizeSms(msg.mes); } catch { return; }
+        try { t = normalizeSms(msg.mes, msg); } catch { return; }
         if (t === msg.mes) return;
         msg.mes = t;
         if (Array.isArray(msg.swipes) && msg.swipes[msg.swipe_id ?? 0] !== undefined) msg.swipes[msg.swipe_id ?? 0] = t;
@@ -527,7 +557,7 @@ async function onMessage(mesId) {
     const msg = ctx.chat?.[mesId];
     if (!msg?.mes) return;
     let base = msg.mes;
-    try { base = normalizeSms(base); } catch (e) { console.error('[PhoneUI] normalizeSms', e); }
+    try { base = normalizeSms(base, msg); } catch (e) { console.error('[PhoneUI] normalizeSms', e); }
     try { learnDating(base); } catch (e) { console.error('[PhoneUI] learnDating', e); }
     try { learnSavedAs(base, msg); } catch (e) { console.error('[PhoneUI] learnSavedAs', e); }
     try { base = learnXHandle(base); } catch (e) { console.error('[PhoneUI] learnXHandle', e); }
