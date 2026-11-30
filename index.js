@@ -523,11 +523,10 @@ function renderBlock(un, a, b, msg) {
         + `<div style="padding:14px 12px;text-align:center;color:#8e8e93;font-size:12px;line-height:17px;">${p.on ? 'You have blocked this contact.<br><span style="color:#0a84ff;">Unblock</span>' : 'You unblocked this contact.'}</div></div>`;
 }
 
-// draws a whole SMS chat; earlier chats between the same two people in the same message
-// show above, like the history on a real phone
+// draws a whole SMS chat; texts already shown in an earlier block of the same chat message are not repeated
 function renderSms(headerInner, body, msg, index) {
     const r = resolveSms(headerInner, body, msg);
-    const groups = [];
+    const groups = []; const seen = new Set();
     if (msg?.mes && Number.isInteger(index) && index > 0) {
         const re = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
         const blocks = [...String(msg.mes).replace(/^⇢ /gm, '>> ').matchAll(re)];
@@ -535,10 +534,12 @@ function renderSms(headerInner, body, msg, index) {
             const o = resolveSms(b[1], b[2], msg);
             const pair = [o.ownerName, o.contact];
             if (pair.some(n => r.same(n, r.ownerName)) && pair.some(n => r.same(n, r.contact)))
-                groups.push({ time: o.time, msgs: o.msgs.map(x => ({ ...x, out: r.same(x.name, r.ownerName) })) });
+                for (const x of o.msgs) if (!x.sys) seen.add(smsKey(x.text));
         });
     }
-    groups.push({ time: groups.length ? r.time : '', msgs: r.msgs, now: true });
+    // the bot often repeats the earlier texts of the same chat: show only what is new in this block
+    const fresh = r.msgs.filter(x => x.sys || !seen.has(smsKey(x.text)));
+    groups.push({ time: '', msgs: fresh.some(x => !x.sys) ? fresh : r.msgs, now: true });
     // blocking: where is this SMS block in the chat?
     const chat = getContext().chat || [];
     const mesId = msg ? chat.indexOf(msg) : -1;
