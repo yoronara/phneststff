@@ -77,7 +77,7 @@ function emptyDating(enabled = true) {
     return { enabled, age: '', dist: '', job: '', bio: '', photos: [] };
 }
 function emptyX(name, enabled = true) {
-    return { enabled, user: slug(name) + '_', display: name, followers: '100' };
+    return { enabled, user: '', display: name, followers: '100' };
 }
 
 /* ---------- helpers ---------- */
@@ -114,6 +114,8 @@ function fmt(n) {
 }
 
 function findPerson(name) {
+    name = String(name ?? '');
+    if (!name.trim().startsWith('@')) name = name.replace(/\s*@.*$/, '');
     const s = slug(name);
     if (!s) return null;
     return S().people.find(p => slug(p.name) === s || (p.aliases || []).some(a => slug(a) === s))
@@ -277,6 +279,25 @@ function assignIds(text) {
     return { text, changed };
 }
 
+function xHandleUnset(p) {
+    const u = String(p.x?.user || '').trim();
+    return !u || u === slug(p.name) + '_';
+}
+// saves the X handle the bot picked ([[x:Name@handle|...]]) and removes it from the tag
+function learnXHandle(text) {
+    let learned = false;
+    const out = text.replace(/(\[\[\s*x\s*:\s*)([^|\]@#]+?)\s*@\s*([A-Za-z0-9_.]{2,30})(#[^|\]]*)?(?=\s*[|\]])/gi, (all, pre, name, handle, id) => {
+        const p = findPerson(name.trim());
+        if (p && p.x && xHandleUnset(p)) { p.x.user = handle.replace(/^@/, ''); learned = true; }
+        return pre + name.trim() + (id || '');
+    });
+    if (learned) {
+        saveSettingsDebounced(); syncCss(); syncPrompt();
+        if ($('#phone_ui_people').length) renderPeople();
+    }
+    return out;
+}
+
 // fills empty dating profile fields from what the bot wrote in [[date:...]] tags
 function learnDating(text) {
     const re = /\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi;
@@ -302,7 +323,10 @@ async function onMessage(mesId) {
     const msg = ctx.chat?.[mesId];
     if (!msg?.mes) return;
     try { learnDating(msg.mes); } catch (e) { console.error('[PhoneUI] learnDating', e); }
-    const { text, changed } = assignIds(msg.mes);
+    let base = msg.mes;
+    try { base = learnXHandle(msg.mes); } catch (e) { console.error('[PhoneUI] learnXHandle', e); }
+    const ids = assignIds(base);
+    const text = ids.text; const changed = ids.changed || base !== msg.mes;
     if (!changed) return;
     msg.mes = text;
     if (Array.isArray(msg.swipes) && msg.swipes[msg.swipe_id ?? 0] !== undefined) msg.swipes[msg.swipe_id ?? 0] = text;
@@ -676,7 +700,9 @@ function buildInstructions() {
     for (const p of people) {
         const bits = [];
         if (p.ig?.enabled) bits.push(`Instagram @${p.ig.user} (${p.ig.followers} followers)`);
-        if (p.x?.enabled) bits.push(`X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
+        if (p.x?.enabled) bits.push(xHandleUnset(p)
+            ? `X account with no handle chosen yet (display name "${p.x.display || p.name}", ${p.x.followers} followers): in their first X post write [[x:${p.name}@handle|...]] with a handle you invent that fits who they are (not just their name)`
+            : `X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
         if (p.dating?.enabled) {
             const d = p.dating;
             const info = [d.age && `age ${d.age}`, d.dist, d.job, d.bio && `bio "${String(d.bio).split('\n').join(' / ')}"`].filter(Boolean).join(', ');
@@ -919,7 +945,8 @@ function renderBody(person) {
     if (person.x.enabled) {
         const x = $(`
 <div>
-  <div class="pui-grid3"><input class="text_pole" data-k="user" placeholder="@ do X (sem @)"><input class="text_pole" data-k="display" placeholder="Nome exibido"><input class="text_pole" data-k="followers" placeholder="seguidores"></div>
+  <div class="pui-small">Deixe o @ vazio pro bot inventar um que combine (fica salvo aqui depois).</div>
+  <div class="pui-grid3"><input class="text_pole" data-k="user" placeholder="@ (vazio = bot escolhe)"><input class="text_pole" data-k="display" placeholder="Nome exibido"><input class="text_pole" data-k="followers" placeholder="seguidores"></div>
   <div class="pui-small pui-tag">post: [[x:${esc(person.name)}|2m|texto]]</div>
 </div>`);
         bindFields(x, person.x, changed);
