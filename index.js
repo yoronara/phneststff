@@ -369,6 +369,18 @@ function resolveSms(headerInner, body, msg) {
         m = line.match(/^[@＠]?([^:\n]{1,40}?):\s?(.+)$/);
         if (m && (findPerson(m[1].trim()) || same(m[1].trim(), h.contact) || same(m[1].trim(), sides[0]) || same(m[1].trim(), sides[1])))
             return { name: m[1].trim(), text: m[2] };
+        // "@Sarah hey" / "@sarah - hey" / "@Sarah Jenkins: hey": a known name right after the @
+        if (/^[@＠]/.test(line)) {
+            const rest = line.replace(/^[@＠]\s*/, '');
+            const names = [];
+            for (const p of S().people) for (const n of [p.name, ...(p.aliases || []), p.ig?.user, p.x?.user]) if (n && !n.includes('{{')) names.push([n, p.name]);
+            for (const n of sides) if (n) names.push([n, n]);
+            names.sort((x, y) => y[0].length - x[0].length);
+            const hit = names.find(([n]) => rest.toLowerCase().startsWith(n.toLowerCase()) && !/[a-z0-9]/i.test(rest.charAt(n.length) || ' '));
+            if (hit) return { name: hit[1], text: rest.slice(hit[0].length).replace(/^\s*[:\-–—>|]*\s*/, '') || '…' };
+            const w = rest.match(/^(\S+)\s*[:\-–—]?\s*(.*)$/);
+            if (w) return { name: w[1], text: w[2] || '…' };
+        }
         return { mark: 'in', text: line };
     });
     const named = items.filter(x => x.name);
