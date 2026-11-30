@@ -563,7 +563,17 @@ function renderSms(headerInner, body, msg, index) {
         })())
         : (x.out && g.now && blockedMe)
         ? `<div style="display:flex;justify-content:flex-end;align-items:center;margin:0 0 6px 0;"><div style="${BUBBLE_OUT}margin:0;">${esc(x.text)}</div>${NOT_DELIVERED}</div>`
-        : `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`;
+        : x.out
+        ? `<div style="${BUBBLE_OUT}">${esc(x.text)}</div>`
+        // received: little picture of the sender on the last text of each run, like iMessage
+        : `<div style="display:flex;align-items:flex-end;gap:6px;margin:0 0 6px 0;">${x.lastOfRun
+            ? pfpHtml(personOf(x.name), x.name, 26)
+            : '<span style="display:inline-block;width:26px;flex-shrink:0;"></span>'}<div style="${BUBBLE_IN}max-width:75%;">${esc(x.text)}</div></div>`;
+    for (const g of groups) g.msgs.forEach((x, i) => {
+        if (x.sys || x.out) return;
+        const nx = g.msgs.slice(i + 1).find(y => !y.sys);
+        x.lastOfRun = !nx || nx.out || !r.same(nx.name, x.name);
+    });
     const sep = t => t ? `<div style="text-align:center;color:#8e8e93;font-size:11px;margin:6px 0;">${esc(t)}</div>` : '';
     const bubbles = groups.map(g => sep(g.time) + g.msgs.map(x => bubble(x, g)).join('')).join('');
     const real = r.msgs.filter(x => !x.sys);
