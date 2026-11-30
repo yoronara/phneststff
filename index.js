@@ -335,16 +335,16 @@ function smsDefaultOwner(msg, names) {
 // reads an SMS header in any field order: contact | saved as | time | owner
 function parseSmsHeader(inner, fallbackOwner) {
     let paren = '';
-    const parts = String(inner).split('|').map(x => x.trim()).filter(Boolean).map((p, i) => {
+    const parts = String(inner || '').replace(/^\s*to\s+/i, '').split('|').map(x => x.trim()).filter(Boolean).map((p, i) => {
         const m = p.match(/^(.+?)\s*\(([^()]+)\)$/);
         if (m && !looksLikeTime(p) && (i === 0 || findPerson(m[1]))) { if (!paren) paren = m[2].trim(); return m[1].trim(); }
         return p;
     });
-    if (!parts.length || parts.length > 4) return null;
+    if (parts.length > 4) return null;
     const ti = parts.findIndex(looksLikeTime);
     const time = ti >= 0 ? parts[ti] : '';
     const rest = parts.filter((_, i) => i !== ti);
-    if (!rest.length) return null;
+    if (!rest.length) return { contact: '', saved: paren, time, ownerName: '', owner: fallbackOwner || null };
     let ci = rest.findIndex(v => findPerson(v));
     if (ci < 0) ci = 0;
     const contact = rest[ci];
@@ -371,9 +371,9 @@ function personOf(n) {
 const smsKey = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 function userSentTexts() {
     const map = new Map();
-    const re = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+    const re = /^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
     for (const m of getContext().chat || []) {
-        if (!m?.is_user || !m.mes || !/\[\[sms:/i.test(m.mes)) continue;
+        if (!m?.is_user || !m.mes || !/\[\[sms[:| \]]/i.test(m.mes)) continue;
         for (const b of String(m.mes).matchAll(re)) {
             for (const it of parseSmsItems(b[1], b[2], m, true).items) {
                 const k = smsKey(it.text);
@@ -387,7 +387,7 @@ function userSentTexts() {
 // reads every line of an SMS block and works out who sent it
 function parseSmsItems(headerInner, body, msg, noLookup) {
     const lines = String(body || '').split('\n').map(l => l.trim()).filter(l => l && !/^delivered$/i.test(l));
-    const h = parseSmsHeader(headerInner, null) || { contact: String(headerInner).split('|')[0].trim(), saved: '', time: '', ownerName: '' };
+    const h = parseSmsHeader(headerInner, null) || { contact: String(headerInner || '').split('|')[0].trim(), saved: '', time: '', ownerName: '' };
     const ctx = getContext();
     const canon = n => personOf(n)?.name || String(n || '').trim();
     const same = (x, y) => { if (!x || !y) return false; const px = personOf(x); const py = personOf(y); return px && py ? px === py : slug(x) === slug(y); };
@@ -430,45 +430,46 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
     return { h, items, same, sides, author };
 }
 
-// works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
-// the header is the person they are texting.
-function resolveSms(headerInner, body, msg) {
+// works out the whole chat. Simple rule, no guessing about phones:
+// your character is always on the right; if they are not in the chat, the bot's character;
+// otherwise whoever texted last. The header shows the other person.
+function resolveSms(headerInner, body, msg, forceRight) {
     const { h, items: all, same, sides, author } = parseSmsItems(headerInner, body, msg);
     const items = all.filter(x => !x.sys);
-    let ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
-    let contact = items.map(x => x.name).find(n => !same(n, ownerName))
-        || items.map(x => x.to).find(n => n && !same(n, ownerName))
-        || all.filter(x => x.sys).map(x => x.target).find(n => n && !same(n, ownerName));
-    if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
-        : [h.ownerName, author, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
-    // a side character texting one of the two main characters: shown on the main character's phone
-    const isMain = n => sides.some(x => x && same(x, n));
-    if (!isMain(ownerName) && isMain(contact)) [ownerName, contact] = [contact, ownerName];
-    if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
-        : [h.ownerName, author, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
-    const owner = personOf(ownerName);
+    const names = [];
+    for (const x of items) if (x.name && !names.some(n => same(n, x.name))) names.push(x.name);
+    // one-sided chat: the other person is the one in the header, else whoever wrote this chat message
+    if (names.length < 2) {
+        const other = [h.contact, h.ownerName, ...all.filter(x => x.sys).map(x => x.target), author, ...sides]
+            .find(n => n && !names.some(x => same(x, n)));
+        if (other) names.push(personOf(other)?.name || other);
+    }
+    const right = forceRight || sides.find(sd => sd && names.some(n => same(n, sd)))
+        || (items.length ? items[items.length - 1].name : names[0]) || sides[0];
+    const contact = names.find(n => !same(n, right)) || h.contact || '';
+    const owner = personOf(right);
     const cp = personOf(contact);
-    const msgs = all.map(x => x.sys ? x : ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
+    const msgs = all.map(x => x.sys ? x : ({ out: same(x.name, right), text: x.text, name: x.name }));
     let saved = same(h.contact, contact) ? h.saved : '';
-    if (saved && (same(saved, ownerName) || same(saved, contact) || looksLikeTime(saved))) saved = '';
-    // the bot often copies the name the OTHER phone uses (Jin's ❤ for Simon) into Simon's phone: ignore that
-    if (saved && saved === savedName(cp, ownerName)) saved = '';
-    // what is saved in the panel for this phone always wins over what the bot wrote
+    if (saved && (same(saved, right) || same(saved, contact) || looksLikeTime(saved) || saved === savedName(cp, right))) saved = '';
     let title = savedName(owner, contact) || saved || cp?.name || contact;
     if (looksLikeTime(title)) title = cp?.name || '';
-    return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName: owner?.name || ownerName, msgs, same };
+    return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName: owner?.name || right, msgs, same };
 }
 
 // rewrites every finished SMS block in one clear form, so the bot copies it from the chat:
-// [[sms:Receiver (saved as)|time]] with one "@Sender: text" per line
+// [[sms time]] (or [[sms:Receiver|time]] when only one person texts) with one "@Sender: text" per line
 function normalizeSms(text, msg) {
-    const block = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)(?=\[\[\/sms\]\]$)/gmi;
+    const block = /^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)(?=\[\[\/sms\]\]$)/gmi;
     return text.replace(block, (all, inner, body) => {
-        if (String(inner).split('|').length > 4) return all;
+        if (String(inner || '').split('|').length > 4) return all;
         const r = resolveSms(inner, body, msg);
         if (!r.msgs.length) return all;
-        const saved = r.saved && !r.same(r.saved, r.contact) ? ` (${r.saved})` : '';
-        return `[[sms:${r.contact}${saved}|${r.time || 'Today'}]]\n` + r.msgs.map(x => x.sys ? `[[${x.on ? '' : 'un'}block:${x.who}|${x.target}]]` : `@${x.name}: ${x.text}`).join('\n') + '\n';
+        const senders = r.msgs.filter(x => !x.sys).map(x => x.name);
+        const two = new Set(senders.map(slug)).size > 1;
+        const receiver = [r.ownerName, r.contact].find(n => n && !senders.some(x => r.same(x, n))) || r.contact;
+        const head = two ? `[[sms ${r.time || 'Today'}]]` : `[[sms:${receiver}|${r.time || 'Today'}]]`;
+        return `${head}\n` + r.msgs.map(x => x.sys ? `[[${x.on ? '' : 'un'}block:${x.who}|${x.target}]]` : `@${x.name}: ${x.text}`).join('\n') + '\n';
     });
 }
 
@@ -525,10 +526,21 @@ function renderBlock(un, a, b, msg) {
 
 // draws a whole SMS chat; texts already shown in an earlier block of the same chat message are not repeated
 function renderSms(headerInner, body, msg, index) {
-    const r = resolveSms(headerInner, body, msg);
+    // where is this SMS block in the chat? (for blocking)
+    const chat = getContext().chat || [];
+    const mesId = msg ? chat.indexOf(msg) : -1;
+    let pos;
+    if (msg?.mes && Number.isInteger(index)) {
+        const all = [...String(msg.mes).matchAll(/^\[\[sms(?:[:| ][^\]\n]*)?\]\]$/gmi)];
+        pos = all[index]?.index;
+    }
+    let r = resolveSms(headerInner, body, msg);
+    // texts sent to someone who blocked the sender never reach them: show the sender's phone instead
+    if (isBlocked(r.ownerName, r.contact, mesId, pos) && r.msgs.some(x => !x.sys && !x.out))
+        r = resolveSms(headerInner, body, msg, r.contact);
     const groups = []; const seen = new Set();
     if (msg?.mes && Number.isInteger(index) && index > 0) {
-        const re = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+        const re = /^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
         const blocks = [...String(msg.mes).replace(/^⇢ /gm, '>> ').matchAll(re)];
         blocks.slice(0, index).forEach(b => {
             const o = resolveSms(b[1], b[2], msg);
@@ -540,14 +552,6 @@ function renderSms(headerInner, body, msg, index) {
     // the bot often repeats the earlier texts of the same chat: show only what is new in this block
     const fresh = r.msgs.filter(x => x.sys || !seen.has(smsKey(x.text)));
     groups.push({ time: '', msgs: fresh.some(x => !x.sys) ? fresh : r.msgs, now: true });
-    // blocking: where is this SMS block in the chat?
-    const chat = getContext().chat || [];
-    const mesId = msg ? chat.indexOf(msg) : -1;
-    let pos;
-    if (msg?.mes && Number.isInteger(index)) {
-        const all = [...String(msg.mes).matchAll(/^\[\[sms:[^\]\n]+\]\]$/gmi)];
-        pos = all[index]?.index;
-    }
     let iBlocked = isBlocked(r.ownerName, r.contact, mesId, pos);
     let blockedMe = isBlocked(r.contact, r.ownerName, mesId, pos);
     const NOT_DELIVERED = '<span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;margin-left:6px;flex-shrink:0;">!</span>';
@@ -577,7 +581,7 @@ function renderSms(headerInner, body, msg, index) {
 // learns how each phone owner saved a contact, from [[sms:Simon|❤|time|Owner]] and lock screen "! Simon|❤: text"
 function learnSavedAs(text, msg) {
     let learned = false; let m;
-    const sms = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+    const sms = /^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
     while ((m = sms.exec(text))) {
         const r = resolveSms(m[1], m[2], msg);
         if (r.saved && !looksLikeTime(r.saved) && rememberContact(r.owner, r.contact, r.saved)) learned = true;
@@ -620,7 +624,7 @@ function learnDating(text) {
 async function fixChatSms() {
     const ctx = getContext(); let any = false;
     (ctx.chat || []).forEach((msg, i) => {
-        if (!msg?.mes || !/\[\[sms:/i.test(msg.mes)) return;
+        if (!msg?.mes || !/\[\[sms[:| \]]/i.test(msg.mes)) return;
         let t;
         try { t = normalizeSms(msg.mes, msg); } catch { return; }
         if (t === msg.mes) return;
@@ -961,10 +965,10 @@ const MOUNT = (type, args) => `<div class="pui-mount pui-${type}" style="display
 
 function staticScripts() {
     return [
-        script('SMS enviada (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^>> ?(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '⇢ '),
-        script('SMS remetente (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^@(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '＠'),
-        script('SMS bloqueio (marcador)', String.raw`/(?<=^\[\[sms:[^\]\n]+\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?[^\n]*?)\[\[(?=\s*(?:un)?block\s*:[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '[[⛔'),
-        script('SMS', String.raw`/^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi`,
+        script('SMS enviada (marcador)', String.raw`/(?<=^\[\[sms(?:[:| ][^\]\n]*)?\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^>> ?(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '⇢ '),
+        script('SMS remetente (marcador)', String.raw`/(?<=^\[\[sms(?:[:| ][^\]\n]*)?\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?)^@(?=[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '＠'),
+        script('SMS bloqueio (marcador)', String.raw`/(?<=^\[\[sms(?:[:| ][^\]\n]*)?\]\]\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?[^\n]*?)\[\[(?=\s*(?:un)?block\s*:[^\n]*\n(?:(?!\[\[\/sms\]\])[^\n]*\n)*?\[\[\/sms\]\]$)/gmi`, '[[⛔'),
+        script('SMS', String.raw`/^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi`,
             MOUNT('sms', ARG(1) + '<span class="pui-arg" style="display:none;white-space:pre;">$2</span>')),
         script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|[^\]]*)?\]\]$/gmi`,
             `${PHONE_OPEN}\n${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$2</b><br><span style="color:#8e8e93;font-size:12px;">$3</span></div>\n<div style="padding:12px;">`),
@@ -1080,13 +1084,12 @@ function buildInstructions() {
 Whenever a character reads, sends or shows something on a phone or computer, show it with the matching tag below, placed where it happens in the narration. Never write HTML for any of these. Never mention the tags in the narration. Do not write posts or messages for {{user}}'s character unless {{user}} already provided them. Text inside posts and messages follows the writing style of whoever wrote it.
 
 TEXT MESSAGES:
-[[sms:Jin|Today 23:41]]
+[[sms 23:41]]
 @Simon: you up?
+@Jin: yeah
 [[/sms]]
-The header has exactly two fields: the receiver's real name, then the time. Never put the time first, never add more fields.
-Rule: the phone on screen belongs to whoever sends the message, and the header is the person receiving it. If Simon texts Jin, it is Simon's phone and the header is Jin. If Jin texts Simon, it is Jin's phone and the header is Simon. In a back-and-forth, it is the phone of whoever sent the last message. When a side character texts Simon or Jin, write it on Simon's or Jin's phone.
-Start every message line with @ and the real name of whoever sent it ("@Simon:", "@Jin:"), always with the @. Never use >> or :: in new messages. The app works out the sides and the pictures from these names.
-Optional: how the sender saved the receiver goes in parentheses after the receiver's name: [[sms:Jin (the IT girl)|Today 23:41]]. Every phone has its own contact names. Never copy the name from the other person's phone: if Jin saved Simon as "❤", that heart is only on Jin's phone. If a name is listed under "Contacts saved in each phone" below, use that one; otherwise you may invent one, and it will be remembered. Lock screen notifications can use saved names too: ! Simon (❤): message.
+One line per text, each starting with @ and the real name of whoever sent it, always with the @. Never use >> or ::. The app works out the screen, sides and pictures by itself.
+Only when a single person texts, put who receives it after "sms:", like [[sms:Jin|23:41]] with only @Simon lines.
 
 GROUP CHATS:
 [[grupo:Group name|4 members]]
@@ -1130,7 +1133,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Receiver|time]] / @Sender: message / [[/sms]] (two header fields only; it is the sender's phone; the header is who receives), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]], [[block:Who|Target]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms time]] / @Sender: message / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]], [[block:Who|Target]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
