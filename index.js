@@ -298,6 +298,21 @@ function learnXHandle(text) {
     return out;
 }
 
+// remembers how the phone owner saved a contact ([[sms:Simon|❤|time]])
+function learnSavedAs(text) {
+    const re = /^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^\]]+)\]\]$/gmi;
+    let learned = false; let m;
+    while ((m = re.exec(text))) {
+        const p = findPerson(m[1].trim());
+        const v = m[2].trim();
+        if (p && v && !String(p.savedAs || '').trim()) { p.savedAs = v; learned = true; }
+    }
+    if (learned) {
+        saveSettingsDebounced(); syncPrompt();
+        if ($('#phone_ui_people').length) renderPeople();
+    }
+}
+
 // fills empty dating profile fields from what the bot wrote in [[date:...]] tags
 function learnDating(text) {
     const re = /\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi;
@@ -323,6 +338,7 @@ async function onMessage(mesId) {
     const msg = ctx.chat?.[mesId];
     if (!msg?.mes) return;
     try { learnDating(msg.mes); } catch (e) { console.error('[PhoneUI] learnDating', e); }
+    try { learnSavedAs(msg.mes); } catch (e) { console.error('[PhoneUI] learnSavedAs', e); }
     let base = msg.mes;
     try { base = learnXHandle(msg.mes); } catch (e) { console.error('[PhoneUI] learnXHandle', e); }
     const ids = assignIds(base);
@@ -447,7 +463,8 @@ function renderLock(nameRaw, time, date, body) {
         }
         const nm = line.match(/^!\s*([^:]+):\s*(.+)$/);
         if (!nm) continue;
-        const src = nm[1].trim(); const text = nm[2].trim();
+        const [srcRaw, saved] = nm[1].split('|').map(x => x.trim());
+        const src = srcRaw; const text = nm[2].trim();
         const key = APP_KEYS[src.toLowerCase()];
         const person = key ? null : findPerson(src);
         let icon, title, msg = text;
@@ -456,7 +473,7 @@ function renderLock(nameRaw, time, date, body) {
             title = APPS[key][2];
         } else {
             icon = `<div style="position:relative;flex-shrink:0;">${pfpHtml(person, src, 40)}<span style="position:absolute;right:-4px;bottom:-4px;">${appIcon('messages', 18)}</span></div>`;
-            title = person?.name || src;
+            title = saved || person?.savedAs || person?.name || src;
         }
         notes.push({ icon, title, msg });
     }
@@ -637,6 +654,8 @@ const MOUNT = (type, args) => `<div class="pui-mount pui-${type}" style="display
 
 function staticScripts() {
     return [
+        script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^\]]+)\]\]$/gmi`,
+            `${PHONE_OPEN}\n${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$2</b><br><span style="color:#8e8e93;font-size:12px;">$3</span></div>\n<div style="padding:12px;">`),
         script('SMS início', String.raw`/^\[\[sms:([^|\]]+)\|([^\]]+)\]\]$/gmi`,
             `${PHONE_OPEN}\n${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$1</b><br><span style="color:#8e8e93;font-size:12px;">$2</span></div>\n<div style="padding:12px;">`),
         script('Grupo início', String.raw`/^\[\[(?:grupo|group|gc):([^|\]]+)\|([^\]]+)\]\]$/gmi`,
@@ -700,6 +719,7 @@ function buildInstructions() {
     for (const p of people) {
         const bits = [];
         if (p.ig?.enabled) bits.push(`Instagram @${p.ig.user} (${p.ig.followers} followers)`);
+        if (String(p.savedAs || '').trim()) bits.push(`saved in the phone owner's contacts as "${p.savedAs}"`);
         if (p.x?.enabled) bits.push(xHandleUnset(p)
             ? `X account with no handle chosen yet (display name "${p.x.display || p.name}", ${p.x.followers} followers): in their first X post write [[x:${p.name}@handle|...]] with a handle you invent that fits who they are (not just their name)`
             : `X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
@@ -744,10 +764,11 @@ function buildInstructions() {
 Whenever a character reads, sends or shows something on a phone or computer, show it with the matching tag below, placed where it happens in the narration. Never write HTML for any of these. Never mention the tags in the narration. Do not write posts or messages for {{user}}'s character unless {{user}} already provided them. Text inside posts and messages follows the writing style of whoever wrote it.
 
 TEXT MESSAGES:
-[[sms:Contact name|Today 23:41]]
+[[sms:Contact name|Saved as|Today 23:41]]
 :: message received from the contact
 >> message sent by the phone owner
 [[/sms]]
+"Saved as" is how the phone owner saved that contact (a nickname, an emoji, a joke, or just the name), fitting their relationship; e.g. [[sms:Simon|❤|Today 23:41]] shows only the heart, but it is Simon's chat. Once a contact's saved name is listed under Accounts below, always use that same one. The same works for notifications on the lock screen: ! Simon|❤: message.
 
 GROUP CHATS:
 [[grupo:Group name|4 members]]
@@ -789,7 +810,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Name|Saved as|time]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -915,6 +936,8 @@ function renderBody(person) {
   ${app('x', 'fa-brands fa-x-twitter', 'X / Twitter', !!person.x.enabled)}
   ${app('dt', 'fa-solid fa-heart', 'App de namoro', !!person.dating.enabled)}
 </div>`);
+    box.find('.pui-phone').append(`<input class="text_pole pui-saved" placeholder="Como tá salvo no celular (ex: ❤). Vazio = o bot escolhe">`);
+    box.find('.pui-saved').val(person.savedAs || '').on('input', function () { person.savedAs = this.value; changed(); });
     box.find('.pui-phone').append(`<div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>`);
     box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
         const [f] = await pickFiles(false); if (!f) return;
