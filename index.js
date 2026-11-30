@@ -468,6 +468,57 @@ function normalizeSms(text, msg) {
     });
 }
 
+/* ---------- blocking ---------- */
+const BLOCK_RE = /\[\[\s*(un)?block\s*:\s*([^|\]]+?)\s*(?:\|\s*([^\]]+?)\s*)?\]\]/gi;
+function blockAuthor(msg) {
+    const ctx = getContext();
+    const n = msg?.is_user === false ? (msg.name || ctx.name2) : ctx.name1;
+    return personOf(n)?.name || n || '';
+}
+// [[block:Simon]] = the author of that message blocks Simon; [[block:Jin|Simon]] = Jin blocks Simon
+function blockParts(m, msg) {
+    const two = m[3] !== undefined && m[3] !== '';
+    const who = two ? m[2] : blockAuthor(msg);
+    const target = two ? m[3] : m[2];
+    return { on: !m[1], who: personOf(who)?.name || who.trim(), target: personOf(target)?.name || target.trim() };
+}
+// is `target` blocked by `who` at this point of the chat (message index, character position)?
+function isBlocked(who, target, mesId, pos) {
+    const chat = getContext().chat || [];
+    const same = (x, y) => { const px = personOf(x); const py = personOf(y); return px && py ? px === py : slug(x) === slug(y); };
+    let state = false;
+    const last = Number.isInteger(mesId) && mesId >= 0 ? mesId : chat.length - 1;
+    for (let i = 0; i <= last; i++) {
+        const m = chat[i]; if (!m?.mes || !/\[\[\s*(?:un)?block/i.test(m.mes)) continue;
+        for (const b of String(m.mes).matchAll(BLOCK_RE)) {
+            if (i === last && Number.isInteger(pos) && b.index > pos) break;
+            const p = blockParts(b, m);
+            if (same(p.who, who) && same(p.target, target)) state = p.on;
+        }
+    }
+    return state;
+}
+function currentBlocks() {
+    const out = new Map();
+    for (const m of getContext().chat || []) {
+        if (!m?.mes) continue;
+        for (const b of String(m.mes).matchAll(BLOCK_RE)) {
+            const p = blockParts(b, m);
+            const k = slug(p.who) + '>' + slug(p.target);
+            if (p.on) out.set(k, p); else out.delete(k);
+        }
+    }
+    return [...out.values()];
+}
+function renderBlock(un, a, b, msg) {
+    const p = blockParts([null, un ? 'un' : undefined, a, b], msg);
+    const owner = personOf(p.who); const tp = personOf(p.target);
+    const title = savedName(owner, p.target) || tp?.name || p.target;
+    return PHONE_OPEN
+        + `${HEADER_OPEN}<div style="display:flex;justify-content:center;margin:0 0 6px 0;">${pfpHtml(tp, p.target, 44)}</div><b>${esc(title)}</b></div>`
+        + `<div style="padding:14px 12px;text-align:center;color:#8e8e93;font-size:12px;line-height:17px;">${p.on ? 'You have blocked this contact.<br><span style="color:#0a84ff;">Unblock</span>' : 'You unblocked this contact.'}</div></div>`;
+}
+
 // draws a whole SMS chat; earlier chats between the same two people in the same message
 // show above, like the history on a real phone
 function renderSms(headerInner, body, msg, index) {
@@ -483,13 +534,32 @@ function renderSms(headerInner, body, msg, index) {
                 groups.push({ time: o.time, msgs: o.msgs.map(x => ({ ...x, out: r.same(x.name, r.ownerName) })) });
         });
     }
-    groups.push({ time: groups.length ? r.time : '', msgs: r.msgs });
-    const bubble = x => `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`;
+    groups.push({ time: groups.length ? r.time : '', msgs: r.msgs, now: true });
+    // blocking: where is this SMS block in the chat?
+    const chat = getContext().chat || [];
+    const mesId = msg ? chat.indexOf(msg) : -1;
+    let pos;
+    if (msg?.mes && Number.isInteger(index)) {
+        const all = [...String(msg.mes).matchAll(/^\[\[sms:[^\]\n]+\]\]$/gmi)];
+        pos = all[index]?.index;
+    }
+    const iBlocked = isBlocked(r.ownerName, r.contact, mesId, pos);
+    const blockedMe = isBlocked(r.contact, r.ownerName, mesId, pos);
+    const NOT_DELIVERED = '<span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;margin-left:6px;flex-shrink:0;">!</span>';
+    const bubble = (x, g) => (x.out && g.now && blockedMe)
+        ? `<div style="display:flex;justify-content:flex-end;align-items:center;margin:0 0 6px 0;"><div style="${BUBBLE_OUT}margin:0;">${esc(x.text)}</div>${NOT_DELIVERED}</div>`
+        : `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`;
     const sep = t => t ? `<div style="text-align:center;color:#8e8e93;font-size:11px;margin:6px 0;">${esc(t)}</div>` : '';
-    const bubbles = groups.map(g => sep(g.time) + g.msgs.map(bubble).join('')).join('');
+    const bubbles = groups.map(g => sep(g.time) + g.msgs.map(x => bubble(x, g)).join('')).join('');
+    const lastOut = r.msgs.length && r.msgs[r.msgs.length - 1].out;
+    const footer = blockedMe && lastOut
+        ? '<div style="color:#ff3b30;font-size:11px;text-align:right;">Not Delivered</div>'
+        : iBlocked
+            ? '<div style="text-align:center;color:#8e8e93;font-size:12px;margin-top:8px;">You have blocked this contact. <span style="color:#0a84ff;">Unblock</span></div>'
+            : '<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div>';
     return PHONE_OPEN
         + `${HEADER_OPEN}<div style="display:flex;justify-content:center;margin:0 0 6px 0;">${pfpHtml(r.cp, r.contact, 44)}</div><b>${esc(r.title)}</b><br><span style="color:#8e8e93;font-size:12px;">${esc(r.time || '')}</span></div>`
-        + `<div style="padding:12px;">${bubbles}<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div></div></div>`;
+        + `<div style="padding:12px;">${bubbles}${footer}</div></div>`;
 }
 
 // learns how each phone owner saved a contact, from [[sms:Simon|❤|time|Owner]] and lock screen "! Simon|❤: text"
@@ -824,7 +894,7 @@ function renderProfile(nameRaw) {
 function fillMounts(root = document) {
     root.querySelectorAll('.mes_text [class*="pui-mount"]').forEach(el => {
         if (el.dataset.puiDone === '1') return;
-        const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match|sms)\b/) || [])[1];
+        const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match|sms|block)\b/) || [])[1];
         const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => (s.textContent || '').trim());
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
@@ -838,6 +908,7 @@ function fillMounts(root = document) {
                 html = renderSms(a[0], a[1], getContext().chat?.[Number(mesId)], all.indexOf(el));
             }
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
+            if (type === 'block') html = renderBlock(a[0], a[1], a[2], getContext().chat?.[Number(mesId)]);
             if (type === 'date') html = renderDate(a[0], a[1] || '', a[2] || '', a[3] || '');
             if (type === 'match') html = a[1] ? renderMatch(a[0], a[1]) : renderMatch('', a[0]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
@@ -906,6 +977,8 @@ function staticScripts() {
             MOUNT('lock', ARG(1) + ARG(2) + ARG(3) + '<span class="pui-arg" style="display:none;white-space:pre;">$4</span>')),
         script('App de namoro', String.raw`/\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('date', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
+        script('Bloqueio', String.raw`/\[\[\s*(un)?block\s*:\s*([^|\]]+?)\s*(?:\|\s*([^\]]+?)\s*)?\]\]/gi`,
+            MOUNT('block', ARG(1) + ARG(2) + ARG(3))),
         script('Match', String.raw`/\[\[\s*match\s*:\s*([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('match', ARG(1) + ARG(2))),
         script('Post no X', String.raw`/\[\[x:([^|\]]+)\|([^|\]]*)\|([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
@@ -961,6 +1034,7 @@ function buildInstructions() {
     }
     const contactLines = people.filter(p => (p.contacts || []).some(c => c.who && c.as))
         .map(p => `- In ${p.name}'s phone: ${p.contacts.filter(c => c.who && c.as).map(c => `${c.who} is saved as "${c.as}"`).join(', ')}`);
+    const blockLines = currentBlocks().map(b => `- ${b.who} has blocked ${b.target}: ${b.target}'s texts and calls do not reach ${b.who} (they show as Not Delivered on ${b.target}'s phone)`);
     let profiles = '';
     for (const p of people.filter(x => x.ig?.enabled)) {
         const ig = p.ig;
@@ -1032,16 +1106,18 @@ If that person's profile says something is not set yet, write the full tag once,
 A match: [[match:Jin|Simon]] (phone owner first, then the person they matched with).
 Use the real character names, never the words Name, Phone owner or Other person.
 
+BLOCKING (one line): [[block:Jin|Simon]] = Jin blocks Simon's number; [[unblock:Jin|Simon]] = she unblocks him. A blocked person's texts and calls never reach the one who blocked them: on the blocked person's phone their new texts show as Not Delivered, and the other person gets no notification at all.
+
 INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the profile contains, as described below.
 
 Accounts (each person uses different handles on Instagram and X; never swap them):
 ${lines.join('\n')}
-${contactLines.length ? `\nContacts saved in each phone (only for that phone's owner):\n${contactLines.join('\n')}\n` : ''}
+${contactLines.length ? `\nContacts saved in each phone (only for that phone's owner):\n${contactLines.join('\n')}\n` : ''}${blockLines.length ? `\nBlocked right now:\n${blockLines.join('\n')}\n` : ''}
 ${profiles}${done.length ? `Already posted in this chat (when anyone looks at these, describe exactly these photos):\n${done.join('\n')}\n\n` : ''}${next.length ? `Photos for NEW posts only (use one only if that person makes a new post or story in this response; never use these to describe posts already made above):\n${next.join('\n')}\n` : ''}</phone_ui>`;
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Receiver|time]] / @Sender: message / [[/sms]] (two header fields only; it is the sender's phone; the header is who receives), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Receiver|time]] / @Sender: message / [[/sms]] (two header fields only; it is the sender's phone; the header is who receives), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]], [[block:Who|Target]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
