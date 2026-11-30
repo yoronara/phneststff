@@ -298,14 +298,40 @@ function learnXHandle(text) {
     return out;
 }
 
-// remembers how the phone owner saved a contact ([[sms:Simon|❤|time]])
+// contacts saved in each person's phone: person.contacts = [{ who, as }]
+function savedName(owner, who) {
+    if (!owner || !who) return '';
+    const p = findPerson(who); const key = slug(p?.name || who);
+    const c = (owner.contacts || []).find(x => slug(findPerson(x.who)?.name || x.who) === key);
+    return c?.as?.trim() || '';
+}
+function defaultOwner() {
+    const n = getContext().name1;
+    return n ? findPerson(n) : null;
+}
+function rememberContact(owner, who, as) {
+    if (!owner || !who || !as || savedName(owner, who)) return false;
+    const p = findPerson(who);
+    if (p === owner) return false;
+    owner.contacts = owner.contacts || [];
+    owner.contacts.push({ who: p?.name || who, as });
+    return true;
+}
+// learns how each phone owner saved a contact, from [[sms:Simon|❤|time|Owner]] and lock screen "! Simon|❤: text"
 function learnSavedAs(text) {
-    const re = /^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^\]]+)\]\]$/gmi;
     let learned = false; let m;
-    while ((m = re.exec(text))) {
-        const p = findPerson(m[1].trim());
-        const v = m[2].trim();
-        if (p && v && !String(p.savedAs || '').trim()) { p.savedAs = v; learned = true; }
+    const sms = /^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|([^\]]*))?\]\]$/gmi;
+    while ((m = sms.exec(text))) {
+        const owner = m[4]?.trim() ? findPerson(m[4].trim()) : defaultOwner();
+        if (rememberContact(owner, m[1].trim(), m[2].trim())) learned = true;
+    }
+    const lock = /^\[\[lock:([^|\]]+)\|[^\n]*\n((?:(?!\[\[\/lock\]\])[^\n]*\n)*?)\[\[\/lock\]\]$/gmi;
+    while ((m = lock.exec(text))) {
+        const owner = findPerson(m[1].trim());
+        for (const line of m[2].split('\n')) {
+            const n = line.trim().match(/^!\s*([^|:]+)\|([^:]+):/);
+            if (n && rememberContact(owner, n[1].trim(), n[2].trim())) learned = true;
+        }
     }
     if (learned) {
         saveSettingsDebounced(); syncPrompt();
@@ -473,7 +499,7 @@ function renderLock(nameRaw, time, date, body) {
             title = APPS[key][2];
         } else {
             icon = `<div style="position:relative;flex-shrink:0;">${pfpHtml(person, src, 40)}<span style="position:absolute;right:-4px;bottom:-4px;">${appIcon('messages', 18)}</span></div>`;
-            title = saved || person?.savedAs || person?.name || src;
+            title = saved || savedName(owner, person?.name || src) || person?.name || src;
         }
         notes.push({ icon, title, msg });
     }
@@ -654,7 +680,7 @@ const MOUNT = (type, args) => `<div class="pui-mount pui-${type}" style="display
 
 function staticScripts() {
     return [
-        script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^\]]+)\]\]$/gmi`,
+        script('SMS início (contato salvo)', String.raw`/^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|[^\]]*)?\]\]$/gmi`,
             `${PHONE_OPEN}\n${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$2</b><br><span style="color:#8e8e93;font-size:12px;">$3</span></div>\n<div style="padding:12px;">`),
         script('SMS início', String.raw`/^\[\[sms:([^|\]]+)\|([^\]]+)\]\]$/gmi`,
             `${PHONE_OPEN}\n${HEADER_OPEN}${PFP_SPAN(44, 'margin:0 auto 6px auto;')}<b>$1</b><br><span style="color:#8e8e93;font-size:12px;">$2</span></div>\n<div style="padding:12px;">`),
@@ -719,7 +745,6 @@ function buildInstructions() {
     for (const p of people) {
         const bits = [];
         if (p.ig?.enabled) bits.push(`Instagram @${p.ig.user} (${p.ig.followers} followers)`);
-        if (String(p.savedAs || '').trim()) bits.push(`saved in the phone owner's contacts as "${p.savedAs}"`);
         if (p.x?.enabled) bits.push(xHandleUnset(p)
             ? `X account with no handle chosen yet (display name "${p.x.display || p.name}", ${p.x.followers} followers): in their first X post write [[x:${p.name}@handle|...]] with a handle you invent that fits who they are (not just their name)`
             : `X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
@@ -732,6 +757,8 @@ function buildInstructions() {
         if (!bits.length) continue;
         lines.push(`- ${p.name}: ${bits.join('; ')}. Use "${p.name}" in the tags; the app fills in the right handle and picture.`);
     }
+    const contactLines = people.filter(p => (p.contacts || []).some(c => c.who && c.as))
+        .map(p => `- In ${p.name}'s phone: ${p.contacts.filter(c => c.who && c.as).map(c => `${c.who} is saved as "${c.as}"`).join(', ')}`);
     let profiles = '';
     for (const p of people.filter(x => x.ig?.enabled)) {
         const ig = p.ig;
@@ -764,11 +791,11 @@ function buildInstructions() {
 Whenever a character reads, sends or shows something on a phone or computer, show it with the matching tag below, placed where it happens in the narration. Never write HTML for any of these. Never mention the tags in the narration. Do not write posts or messages for {{user}}'s character unless {{user}} already provided them. Text inside posts and messages follows the writing style of whoever wrote it.
 
 TEXT MESSAGES:
-[[sms:Contact name|Saved as|Today 23:41]]
+[[sms:Contact name|Saved as|Today 23:41|Phone owner]]
 :: message received from the contact
 >> message sent by the phone owner
 [[/sms]]
-"Saved as" is how the phone owner saved that contact (a nickname, an emoji, a joke, or just the name), fitting their relationship; e.g. [[sms:Simon|❤|Today 23:41]] shows only the heart, but it is Simon's chat. Once a contact's saved name is listed under Accounts below, always use that same one. The same works for notifications on the lock screen: ! Simon|❤: message.
+"Phone owner" is whose phone is shown (leave it out when it is {{user}}'s phone). "Saved as" is how THAT phone's owner saved that contact (a nickname, an emoji, a joke, or just the name), fitting how the owner feels about them; every phone has its own contact names, so the same person can be saved differently in different phones. E.g. [[sms:Simon|❤|Today 23:41|Jin]] is Jin's chat with Simon, shown only as the heart. If a name is listed under "Contacts saved in each phone" below, always use that one; otherwise invent one and it will be remembered. The same works for lock screen notifications: ! Simon|❤: message.
 
 GROUP CHATS:
 [[grupo:Group name|4 members]]
@@ -805,12 +832,12 @@ INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the pro
 
 Accounts (each person uses different handles on Instagram and X; never swap them):
 ${lines.join('\n')}
-
+${contactLines.length ? `\nContacts saved in each phone (only for that phone's owner):\n${contactLines.join('\n')}\n` : ''}
 ${profiles}${done.length ? `Already posted in this chat (when anyone looks at these, describe exactly these photos):\n${done.join('\n')}\n\n` : ''}${next.length ? `Photos for NEW posts only (use one only if that person makes a new post or story in this response; never use these to describe posts already made above):\n${next.join('\n')}\n` : ''}</phone_ui>`;
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Name|Saved as|time]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Name|Saved as|time|Phone owner]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -936,8 +963,17 @@ function renderBody(person) {
   ${app('x', 'fa-brands fa-x-twitter', 'X / Twitter', !!person.x.enabled)}
   ${app('dt', 'fa-solid fa-heart', 'App de namoro', !!person.dating.enabled)}
 </div>`);
-    box.find('.pui-phone').append(`<input class="text_pole pui-saved" placeholder="Como tá salvo no celular (ex: ❤). Vazio = o bot escolhe">`);
-    box.find('.pui-saved').val(person.savedAs || '').on('input', function () { person.savedAs = this.value; changed(); });
+    person.contacts = person.contacts || [];
+    const cbox = $(`<div><div class="pui-small">Contatos salvos no celular de ${esc(person.name || 'quem')} (quem + como salvou). Quem não estiver aqui, o bot escolhe e fica salvo.</div><div class="pui-contacts"></div><div class="menu_button pui-addcontact"><i class="fa-solid fa-plus"></i> Contato</div></div>`);
+    person.contacts.forEach((c, i) => {
+        const row = $(`<div class="pui-row"><input class="text_pole" style="flex:1;min-width:0;" placeholder="quem (ex: Simon)"><input class="text_pole" style="flex:1;min-width:0;" placeholder="salvo como (ex: ❤)"><div class="menu_button fa-solid fa-trash" title="Remover"></div></div>`);
+        row.find('input').eq(0).val(c.who || '').on('input', function () { c.who = this.value; changed(); });
+        row.find('input').eq(1).val(c.as || '').on('input', function () { c.as = this.value; changed(); });
+        row.find('.fa-trash').on('click', () => { person.contacts.splice(i, 1); renderPeople(); changed(); });
+        cbox.find('.pui-contacts').append(row);
+    });
+    cbox.find('.pui-addcontact').on('click', () => { person.contacts.push({ who: '', as: '' }); renderPeople(); changed(); });
+    box.find('.pui-phone').append(cbox);
     box.find('.pui-phone').append(`<div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>`);
     box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
         const [f] = await pickFiles(false); if (!f) return;
@@ -1310,6 +1346,8 @@ jQuery(async () => {
     if (!s.people.length) s.people = structuredClone(DEFAULT_PEOPLE);
     s.people = s.people.map(migratePerson);
     for (const p of s.people) for (const ph of p.photos || []) { if (!ph.use) ph.use = ph.posted ? 'profile' : 'any'; delete ph.posted; }
+    const ownerNow = (() => { try { return defaultOwner(); } catch { return null; } })();
+    for (const p of s.people) if (p.savedAs !== undefined) { if (ownerNow && p.savedAs) rememberContact(ownerNow, p.name, p.savedAs); delete p.savedAs; }
     s.version = VERSION;
 
     $('#extensions_settings2').append(settingsHtml());
