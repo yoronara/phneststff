@@ -361,8 +361,13 @@ function resolveSms(headerInner, body, msg) {
     const headerNames = String(headerInner).split('|').map(x => x.trim());
     const h = parseSmsHeader(headerInner, smsDefaultOwner(msg, [...headerNames, ...senders]))
         || { contact: headerInner, saved: '', time: '', ownerName: '', owner: smsDefaultOwner(msg, senders) };
-    const owner = h.owner;
-    const ownerName = owner?.name || h.ownerName || getContext().name1 || '';
+    let owner = h.owner;
+    // explicit owner equal to the contact makes no sense: the contact wins, the phone is the default one
+    if (h.ownerName && owner && findPerson(h.contact) === owner) {
+        const def = smsDefaultOwner(msg, senders);
+        owner = def && def !== owner ? def : (defaultOwner() !== owner ? defaultOwner() : null);
+    }
+    const ownerName = owner?.name || (owner ? h.ownerName : '') || getContext().name1 || '';
     const isOwner = n => { const p = findPerson(n); return (owner && p === owner) || slug(n) === slug(ownerName); };
     const msgs = []; const otherNames = [];
     for (const line of lines) {
@@ -390,16 +395,20 @@ function resolveSms(headerInner, body, msg) {
     return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName, msgs };
 }
 
-// rewrites SMS headers in the right order, always saying whose phone it is:
-// [[sms:Contact|Saved as|time|Owner]]
-function normalizeSms(text, msg) {
-    const block = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)(?=\[\[\/sms\]\]$)/gmi;
-    text = text.replace(block, (all, inner, body) => {
-        if (String(inner).split('|').length > 4) return all;
-        const r = resolveSms(inner, body, msg);
-        return `[[sms:${r.contact}|${r.title}|${r.time || 'Today'}${r.ownerName ? `|${r.ownerName}` : ''}]]\n${body}`;
+// fixes the field order of SMS headers ([[sms:Contact|Saved as|time|Owner]]) without adding anything
+function normalizeSms(text) {
+    return text.replace(/^\[\[sms:([^\]\n]+)\]\]$/gmi, (all, inner) => {
+        const parts = String(inner).split('|').map(x => x.trim()).filter(Boolean);
+        if (parts.length < 2 || parts.length > 4) return all;
+        const h = parseSmsHeader(inner, null);
+        if (!h || !h.time) return all;
+        const fields = [h.contact];
+        if (h.saved || h.ownerName) fields.push(h.saved || '');
+        fields.push(h.time);
+        if (h.ownerName) fields.push(h.ownerName);
+        const out = `[[sms:${fields.map(x => x || findPerson(h.contact)?.name || h.contact).join('|')}]]`;
+        return out;
     });
-    return text;
 }
 
 // draws a whole SMS chat
@@ -412,14 +421,12 @@ function renderSms(headerInner, body, msg) {
 }
 
 // learns how each phone owner saved a contact, from [[sms:Simon|❤|time|Owner]] and lock screen "! Simon|❤: text"
-function learnSavedAs(text) {
+function learnSavedAs(text, msg) {
     let learned = false; let m;
-    const sms = /^\[\[sms:([^|\]]+)\|([^|\]]+)\|([^|\]]+)(?:\|([^\]]*))?\]\]$/gmi;
+    const sms = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
     while ((m = sms.exec(text))) {
-        const owner = m[4]?.trim() ? findPerson(m[4].trim()) : defaultOwner();
-        const who = m[1].trim(); const as = m[2].trim();
-        if (looksLikeTime(as) || slug(as) === slug(findPerson(who)?.name || who)) continue;
-        if (rememberContact(owner, who, as)) learned = true;
+        const r = resolveSms(m[1], m[2], msg);
+        if (r.saved && !looksLikeTime(r.saved) && rememberContact(r.owner, r.contact, r.saved)) learned = true;
     }
     const lock = /^\[\[lock:([^|\]]+)\|[^\n]*\n((?:(?!\[\[\/lock\]\])[^\n]*\n)*?)\[\[\/lock\]\]$/gmi;
     while ((m = lock.exec(text))) {
@@ -461,7 +468,7 @@ async function fixChatSms() {
     (ctx.chat || []).forEach((msg, i) => {
         if (!msg?.mes || !/\[\[sms:/i.test(msg.mes)) return;
         let t;
-        try { t = normalizeSms(msg.mes, msg); } catch { return; }
+        try { t = normalizeSms(msg.mes); } catch { return; }
         if (t === msg.mes) return;
         msg.mes = t;
         if (Array.isArray(msg.swipes) && msg.swipes[msg.swipe_id ?? 0] !== undefined) msg.swipes[msg.swipe_id ?? 0] = t;
@@ -476,9 +483,9 @@ async function onMessage(mesId) {
     const msg = ctx.chat?.[mesId];
     if (!msg?.mes) return;
     let base = msg.mes;
-    try { base = normalizeSms(base, msg); } catch (e) { console.error('[PhoneUI] normalizeSms', e); }
+    try { base = normalizeSms(base); } catch (e) { console.error('[PhoneUI] normalizeSms', e); }
     try { learnDating(base); } catch (e) { console.error('[PhoneUI] learnDating', e); }
-    try { learnSavedAs(base); } catch (e) { console.error('[PhoneUI] learnSavedAs', e); }
+    try { learnSavedAs(base, msg); } catch (e) { console.error('[PhoneUI] learnSavedAs', e); }
     try { base = learnXHandle(base); } catch (e) { console.error('[PhoneUI] learnXHandle', e); }
     const ids = assignIds(base);
     const text = ids.text; const changed = ids.changed || base !== msg.mes;
