@@ -354,43 +354,45 @@ function parseSmsHeader(inner, fallbackOwner) {
     return { contact, saved, time, ownerName, owner };
 }
 
-// works out the whole chat: whose phone, who is the contact, which side each line goes
+// works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
+// the header is the person they are texting.
 function resolveSms(headerInner, body, msg) {
     const lines = String(body || '').split('\n').map(l => l.trim()).filter(l => l && !/^delivered$/i.test(l));
-    const senders = lines.map(l => l.match(/^[@＠]?([^:\n]{1,40}?):\s?/)?.[1]?.trim()).filter(n => n && findPerson(n));
-    const headerNames = String(headerInner).split('|').map(x => x.trim());
-    const h = parseSmsHeader(headerInner, smsDefaultOwner(msg, [...headerNames, ...senders]))
-        || { contact: headerInner, saved: '', time: '', ownerName: '', owner: smsDefaultOwner(msg, senders) };
-    let owner = h.owner;
-    // explicit owner equal to the contact makes no sense: the contact wins, the phone is the default one
-    if (h.ownerName && owner && findPerson(h.contact) === owner) {
-        const def = smsDefaultOwner(msg, senders);
-        owner = def && def !== owner ? def : (defaultOwner() !== owner ? defaultOwner() : null);
-    }
-    const ownerName = owner?.name || (owner ? h.ownerName : '') || getContext().name1 || '';
-    const isOwner = n => { const p = findPerson(n); return (owner && p === owner) || slug(n) === slug(ownerName); };
-    const msgs = []; const otherNames = [];
-    for (const line of lines) {
+    const h = parseSmsHeader(headerInner, null) || { contact: String(headerInner).split('|')[0].trim(), saved: '', time: '', ownerName: '' };
+    const ctx = getContext();
+    const pn = n => { const p = findPerson(n) || findPerson(String(n || '').split(/\s+/)[0]); return p?.name || n; };
+    const sides = [pn(ctx.name1), pn(ctx.name2)];
+    const same = (a, b) => { if (!a || !b) return false; const pa = findPerson(a); const pb = findPerson(b); return pa && pb ? pa === pb : slug(a) === slug(b); };
+    const items = lines.map(line => {
         let m = line.match(/^(>>|::|<<|⇢)\s?(.*)$/);
-        if (m) { msgs.push({ out: m[1] === '>>' || m[1] === '⇢', text: m[2] }); continue; }
+        if (m) return { mark: m[1] === '>>' || m[1] === '⇢' ? 'out' : 'in', text: m[2] };
         m = line.match(/^[@＠]?([^:\n]{1,40}?):\s?(.+)$/);
-        if (m && (findPerson(m[1].trim()) || isOwner(m[1].trim()) || slug(m[1]) === slug(h.contact))) {
-            const out = isOwner(m[1].trim());
-            if (!out) otherNames.push(m[1].trim());
-            msgs.push({ out, text: m[2] });
-            continue;
-        }
-        msgs.push({ out: false, text: line });
+        if (m && (findPerson(m[1].trim()) || same(m[1].trim(), h.contact) || same(m[1].trim(), sides[0]) || same(m[1].trim(), sides[1])))
+            return { name: m[1].trim(), text: m[2] };
+        return { mark: 'in', text: line };
+    });
+    const named = items.filter(x => x.name);
+    let ownerName; let contact;
+    if (named.length) {
+        // the last person who texted is holding the phone
+        ownerName = named[named.length - 1].name;
+        const other = named.map(x => x.name).find(n => !same(n, ownerName));
+        if (h.contact && !same(h.contact, ownerName)) contact = h.contact;
+        else if (other) contact = other;
+        else contact = sides.find(n => n && !same(n, ownerName)) || h.contact;
+    } else {
+        // old style (>> / ::): the header is the contact, the phone is the other one
+        contact = h.contact;
+        const def = smsDefaultOwner(msg, [h.contact]);
+        ownerName = (h.ownerName && !same(h.ownerName, contact)) ? h.ownerName
+            : (def && !same(def.name, contact)) ? def.name
+            : sides.find(n => n && !same(n, contact)) || '';
     }
-    // the header is always the OTHER person, never the phone owner
-    let contact = h.contact; let saved = h.saved;
-    if (isOwner(contact)) {
-        const other = otherNames.find(n => !isOwner(n))
-            || [getContext().name1].find(n => n && !isOwner(n));
-        if (other) { contact = findPerson(other)?.name || other; saved = ''; }
-    }
+    const owner = findPerson(ownerName);
     const cp = findPerson(contact);
-    if (saved && (isOwner(saved) || slug(saved) === slug(cp?.name || contact))) saved = '';
+    const msgs = items.map(x => ({ out: x.name ? same(x.name, ownerName) : x.mark === 'out', text: x.text }));
+    let saved = same(h.contact, contact) ? h.saved : '';
+    if (saved && (same(saved, ownerName) || same(saved, contact))) saved = '';
     const title = saved || savedName(owner, contact) || cp?.name || contact;
     return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName, msgs };
 }
@@ -915,13 +917,13 @@ function buildInstructions() {
     return `<phone_ui>
 Whenever a character reads, sends or shows something on a phone or computer, show it with the matching tag below, placed where it happens in the narration. Never write HTML for any of these. Never mention the tags in the narration. Do not write posts or messages for {{user}}'s character unless {{user}} already provided them. Text inside posts and messages follows the writing style of whoever wrote it.
 
-TEXT MESSAGES (header fields always in this order: contact's real name | saved as | time | phone owner):
-[[sms:Simon|❤|Today 23:41|Jin]]
+TEXT MESSAGES:
+[[sms:Jin|Today 23:41]]
 @Simon: you up?
-@Jin: yeah
 [[/sms]]
-Start every message line with @ and the real name of whoever sent it ("@Simon:", "@Jin:"), always with the @. The header is always the OTHER person in the chat, never the phone owner: on Jin's phone the header is Simon even when Simon is the one texting. The app puts the owner's messages on the right and shows the contact's picture.
-"Phone owner" is whose phone is on screen in this scene: the person holding it, reading or typing on it. Always write it. If {{char}} is the one texting or reading, it is {{char}}'s phone and the header is the person he is texting. "Saved as" is how THAT phone's owner saved that contact (a nickname, an emoji, a joke, or just the name), fitting how the owner feels about them; every phone has its own contact names, so the same person can be saved differently in different phones. E.g. [[sms:Simon|❤|Today 23:41|Jin]] is Jin's phone, her chat with Simon, shown only as the heart; [[sms:Jin|Jin|Today 23:42|Simon]] is Simon's phone, his chat with Jin. If a name is listed under "Contacts saved in each phone" below, always use that one; otherwise invent one and it will be remembered. The time is always the third field, never the second. The same works for lock screen notifications: ! Simon|❤: message.
+Rule: the phone on screen belongs to whoever sends the message, and the header is the person receiving it. If Simon texts Jin, it is Simon's phone and the header is Jin. If Jin texts Simon, it is Jin's phone and the header is Simon. In a back-and-forth, it is the phone of whoever sent the last message.
+Start every message line with @ and the real name of whoever sent it ("@Simon:", "@Jin:"), always with the @. The app works out the sides and the pictures from these names.
+Optional: how the sender saved the receiver in their phone goes in the middle: [[sms:Jin|the IT girl|Today 23:41]]. Every phone has its own contact names. If a name is listed under "Contacts saved in each phone" below, use that one; otherwise you may invent one fitting how the sender feels about them, and it will be remembered. The time is always the last field. Lock screen notifications can use it too: ! Simon|❤: message.
 
 GROUP CHATS:
 [[grupo:Group name|4 members]]
@@ -963,7 +965,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Contact|Saved as|time|Phone owner]] / @Sender: message / [[/sms]] (header = the other person, never the phone owner), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:Receiver|time]] / @Sender: message / [[/sms]] (it is the sender's phone; the header is who receives), [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
