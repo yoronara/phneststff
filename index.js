@@ -403,8 +403,13 @@ function parseSmsItems(headerInner, body, msg) {
 // the header is the person they are texting.
 function resolveSms(headerInner, body, msg) {
     const { h, items, same, sides } = parseSmsItems(headerInner, body, msg);
-    const ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
+    let ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
     let contact = items.map(x => x.name).find(n => !same(n, ownerName));
+    if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
+        : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
+    // a side character texting one of the two main characters: shown on the main character's phone
+    const isMain = n => sides.some(x => x && same(x, n));
+    if (!isMain(ownerName) && isMain(contact)) [ownerName, contact] = [contact, ownerName];
     if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
         : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
     const owner = personOf(ownerName);
