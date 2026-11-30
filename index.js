@@ -83,7 +83,10 @@ function seeded(seed) {
     return () => { s = Math.imul(s ^ (s >>> 15), 2246822507) >>> 0; s = Math.imul(s ^ (s >>> 13), 3266489909) >>> 0; return ((s ^= s >>> 16) >>> 0) / 4294967296; };
 }
 function parseCount(v) {
-    const m = String(v ?? '').trim().replace(',', '.').match(/^([\d.]+)\s*([kKmM]?)/);
+    let t = String(v ?? '').trim();
+    if (/^\d{1,3}(?:[.,]\d{3})+(?!\d)/.test(t)) t = t.replace(/[.,](?=\d{3}(?!\d))/g, '');
+    else t = t.replace(',', '.');
+    const m = t.match(/^([\d.]+)\s*([kKmM]?)/);
     if (!m) return 0;
     return Math.round(parseFloat(m[1]) * (m[2].toLowerCase() === 'k' ? 1000 : m[2].toLowerCase() === 'm' ? 1e6 : 1));
 }
@@ -179,6 +182,15 @@ function chatPosts() {
     return { posts, stories };
 }
 
+function normCaption(c) { return String(c ?? '').split('|')[0].trim().toLowerCase().replace(/\s+/g, ' '); }
+function existingPostId(nameRaw, rest) {
+    const person = findPerson(nameRaw);
+    const cap = normCaption(rest);
+    if (!person || !cap) return null;
+    const hit = chatPosts().posts.find(p => findPerson(p.name) === person && normCaption(p.rest) === cap);
+    return hit?.id || null;
+}
+
 function availablePhotos(person, kind) {
     const { posts, stories } = chatPosts();
     const used = new Set((kind === 'story' ? stories : posts).map(p => p.id));
@@ -214,7 +226,7 @@ function assignIds(text) {
     let changed = false;
     text = text.replace(POST_RE, (all, name, id, rest) => {
         if (id) return all;
-        const nid = pick('post', name);
+        const nid = existingPostId(name, rest) || pick('post', name);
         if (!nid) return all;
         changed = true;
         return `[[post:${name}#${nid}|${rest}]]`;
@@ -354,7 +366,7 @@ const BUTTONS = {
 
 function profileFeed(person) {
     const { posts } = chatPosts();
-    const mine = posts.filter(p => findPerson(p.name) === person).reverse().map(p => photoById(p.id)?.photo).filter(Boolean);
+    const mine = [...new Set(posts.filter(p => findPerson(p.name) === person).map(p => p.id))].reverse().map(id => photoById(id)?.photo).filter(Boolean);
     const base = person.photos.filter(p => p.posted && p.src);
     return { feed: [...mine, ...base], added: mine.length };
 }
@@ -389,7 +401,7 @@ function fillMounts(root = document) {
         let html = null;
         try {
             if (type === 'x') html = renderX(a[0], a[1], a[2], a[3], `${mesId}|${a[0]}|${a[2]}`);
-            if (type === 'post') { const [n, id] = a[0].split('#'); html = renderPost(n, id, a[1], a[2]); }
+            if (type === 'post') { const [n, id] = a[0].split('#'); html = renderPost(n, id || existingPostId(n, a[1]), a[1], a[2]); }
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
@@ -477,7 +489,8 @@ function syncCss() {
     const rules = [];
     for (const p of S().people) {
         if (!p.pfp) continue;
-        for (const n of [p.name, ...(p.aliases || [])].filter(n => n && !n.includes('{{'))) rules.push([n, p.pfp]);
+        const handles = [p.ig?.enabled && p.ig.user, p.x?.enabled && p.x.user].filter(Boolean);
+        for (const n of [p.name, ...(p.aliases || []), ...handles].filter(n => n && !n.includes('{{'))) rules.push([n, p.pfp]);
     }
     rules.sort((a, b) => a[0].length - b[0].length);
     style.textContent = rules.map(([n, src]) => `.mes_text [class*="pfp-${n.replace(/["\\]/g, '')}" i] { background-image: url("${src.replace(/"/g, '%22')}") !important; }`).join('\n');
@@ -501,6 +514,8 @@ function buildInstructions() {
         if (ig.bio) profiles += ` Bio: ${String(ig.bio).split('\n').join(' / ')}.`;
         if ((ig.highlights || []).length) profiles += ` Highlights: ${ig.highlights.join(', ')}.`;
         if (ig.note) profiles += ` ${ig.note}`;
+        const made = [...new Map(chatPosts().posts.filter(x => findPerson(x.name) === p).map(x => [x.id, x])).values()];
+        if (made.length) profiles += ' Posted during the story: ' + made.map(x => `"${normCaption(x.rest)}"`).join(', ') + '. To show one of these again, repeat its exact caption in the [[post:...]] tag.';
         if (feed.length) profiles += ' Grid, newest first:\n' + feed.slice(0, 9).map((x, i) => `${i + 1}. ${x.desc || 'Photo.'}`).join('\n');
         profiles += '\n\n';
     }

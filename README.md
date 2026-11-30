@@ -1,115 +1,115 @@
-# 📱 Phone UI para SillyTavern
+# 📱 Phone UI for SillyTavern
 
-Mensagens de celular, chat em grupo, posts no X, posts e stories no Instagram e perfis do Instagram dentro do chat, com foto de perfil de cada personagem e um banco de fotos que o bot sorteia sem repetir.
+Text messages, group chats, X posts, Instagram posts, stories and profiles, and an iPhone lock screen inside your chat. Every character gets their own profile picture, and a photo bank that the bot posts from at random, without repeats.
 
-## Instalação
+## Installation
 
-1. No SillyTavern, abra **Extensões** (ícone de blocos) → **Install extension**.
-2. Cole o link deste repositório e salve.
-3. O painel aparece em **Extensões → 📱 Phone UI**.
+1. In SillyTavern, open **Extensions** (the blocks icon) → **Install extension**.
+2. Paste this repository's link and save.
+3. The settings panel shows up under **Extensions → 📱 Phone UI**.
 
-Se você usava regex ou toggles próprios para celular, desative-os para não duplicar.
+If you were using your own regex scripts or prompt toggles for phone screens, turn them off so nothing renders twice.
 
-## Painel
+## Settings panel
 
-- **Adicionar pessoa**: nome e apelidos. Os apelidos fazem a foto aparecer mesmo quando o bot usa outro nome (ex: "Ghost" para "Simon").
-- **Bolinha**: toque para escolher a foto de perfil. Ela é enviada direto para o seu ST.
-- **Setinha**: abre as opções da pessoa.
-  - **Instagram**: @, nome exibido, bio, posts, seguidores, seguindo, destaques e botão (Follow, Following ou Edit profile).
-  - **X / Twitter**: @, nome exibido e seguidores. Pode (e deve) ser diferente do Instagram.
-  - **Wallpaper**: a imagem de fundo da tela de bloqueio do celular da pessoa.
-  - **Fotos**: adicione várias de uma vez e escreva uma descrição curta de cada uma, de preferência em inglês. Marque **no perfil** nas fotos que já estavam postadas antes da história: elas aparecem no grid. As outras ficam guardadas para o bot postar.
-- **Aplicar e recarregar chat**: use depois de editar. O botão fica destacado quando há mudança pendente.
-- **Importar / Exportar**: salva e carrega todas as pessoas em um arquivo `.json`. Bom para backup ou para levar para outro ST.
-- **Instruções e lembrete**: a extensão já ensina o bot a usar os comandos. A profundidade controla onde isso entra no prompt.
+- **Add person**: name and aliases. Aliases make the picture show up even when the bot uses another name (e.g. "Ghost" for "Simon").
+- **Circle**: tap it to pick the profile picture. It is uploaded straight into your ST.
+- **Arrow**: opens that person's options.
+  - **Wallpaper**: the background of their phone's lock screen.
+  - **Instagram**: handle, display name, bio, posts, followers, following, highlights and button (Follow, Following or Edit profile).
+  - **X / Twitter**: handle, display name and followers. It can (and should) be different from Instagram.
+  - **Photos**: add several at once and write a short description for each one, preferably in English. Tick **no perfil** ("on profile") on photos that were already posted before the story starts: they appear on the grid. The rest are kept for the bot to post.
+- **Aplicar e recarregar chat** ("Apply and reload chat"): use it after editing. The button is highlighted when there are unsaved changes.
+- **Importar / Exportar** ("Import / Export"): saves and loads everyone in a `.json` file. Handy for backups or for moving to another ST.
+- **Instructions and reminder**: the extension already teaches the bot all the tags. Depth controls where they go in the prompt.
 
-## Comandos
+## Tags
 
-O bot usa estes comandos sozinho. Você também pode escrever nas suas mensagens.
+The bot uses these on its own. You can also write them in your messages.
 
-### SMS
+### Text messages
 
 ```
-[[sms:Nome|Today 07:52]]
-:: mensagem recebida
->> mensagem enviada
+[[sms:Name|Today 07:52]]
+:: received message
+>> sent message
 [[/sms]]
 ```
 
-`<<` também funciona no lugar de `::`.
+`<<` also works instead of `::`.
 
-### Chat em grupo
+### Group chat
 
 ```
-[[grupo:Nome do grupo|4 members]]
-@Nome: mensagem de alguém do grupo
->> mensagem enviada
+[[grupo:Group name|4 members]]
+@Name: message from someone in the group
+>> sent message
 [[/grupo]]
 ```
 
-`group` e `gc` também funcionam no lugar de `grupo`.
+`group` and `gc` also work instead of `grupo`.
 
-Regras para SMS e grupo: uma mensagem por linha, **sem linha em branco** dentro do bloco, e uma linha em branco antes e depois.
+For texts and groups: one message per line, **no blank lines** inside the block, and one blank line before and after it.
 
-### Post no X
-
-```
-[[x:Nome|2m|texto do post|12 likes, 3 reposts, 1 reply, 400 views, 2 bookmarks]]
-```
-
-Os números são opcionais. Sem eles, a extensão gera números que combinam com o tamanho da conta.
-
-### Post no Instagram
+### X post
 
 ```
-[[post:Nome|legenda|200 likes, 4 comments]]
+[[x:Name|2m|post text|12 likes, 3 reposts, 1 reply, 400 views, 2 bookmarks]]
 ```
 
-A foto é sorteada entre as fotos da pessoa que ainda não foram postadas no chat. Antes de cada resposta, o bot fica sabendo qual foto vai sair, para a legenda combinar. A foto fica gravada na mensagem e não muda.
+The numbers are optional. Without them, the extension makes up numbers that fit the account's size.
+
+### Instagram post
+
+```
+[[post:Name|caption|200 likes, 4 comments]]
+```
+
+The photo is picked at random from that person's photos that haven't been posted in this chat yet. Before each response the bot is told which photo comes next, so the caption matches. Once posted, the photo is saved in the message and never changes.
 
 ### Story
 
 ```
-[[story:Nome|texto por cima]]
+[[story:Name|text on top]]
 ```
 
-### Perfil do Instagram
+### Instagram profile
 
 ```
-[[ig:Nome]]
+[[ig:Name]]
 ```
 
-O grid mostra primeiro os posts feitos no chat e depois as fotos marcadas como "no perfil". O número de posts sobe junto. Se você apagar a mensagem ou trocar de swipe, o post sai do feed.
+The grid shows the posts made in the chat first, then the photos marked as "on profile". The post count goes up with them. If you delete the message or swipe away, the post leaves the feed.
 
-### Tela de bloqueio (iPhone)
+### Lock screen (iPhone)
 
 ```
-[[lock:Nome|07:52|Monday, 25 November]]
-♪ Nome da música — Artista
+[[lock:Name|07:52|Monday, 25 November]]
+♪ Song title — Artist
 ! Ana: you up?
 ! Instagram: leo liked your photo
-! Missed call: Mãe
+! Missed call: Mom
 [[/lock]]
 ```
 
-A linha `♪` (música tocando) e as linhas `!` (notificações) são opcionais. A notificação pode vir de uma pessoa do painel (aparece com a foto dela) ou de um app: Instagram, X, Messages, WhatsApp, Spotify, Mail, Gmail, Phone, Missed call, Calendar, Discord, Tinder. O wallpaper é o da pessoa dona do celular, escolhido no painel.
+The `♪` line (music playing) and the `!` lines (notifications) are optional. A notification can come from a person in the panel (shown with their picture) or from an app: Instagram, X, Messages, WhatsApp, Spotify, Mail, Gmail, Phone, Missed call, Calendar, Discord, Tinder. The wallpaper is the phone owner's, set in the panel.
 
-### Resgate
+### Rescue
 
-Se o bot esquecer o comando e escrever a conversa assim:
+If the bot forgets the tag and writes the conversation like this:
 
 ```
-Nome · Today 07:53
-mensagem
-outra mensagem
+Name · Today 07:53
+message
+another message
 Delivered
 ```
 
-a extensão transforma em card de SMS do mesmo jeito.
+the extension still turns it into a text message card.
 
-## Exemplo para testar
+## Test message
 
-Cole numa mensagem, trocando os nomes pelos dos seus personagens:
+Paste this into a message, swapping the names for your characters':
 
 ```
 [[sms:Ana|Today 07:52]]
@@ -137,8 +137,9 @@ Cole numa mensagem, trocando os nomes pelos dos seus personagens:
 [[/lock]]
 ```
 
-## Observações
+## Notes
 
-- Nomes que não estão no painel aparecem com a inicial no lugar da foto.
-- As fotos ficam na pasta `user/images/PhoneUI` do seu ST. O arquivo exportado guarda só o caminho delas, não as imagens.
-- As aspas dentro dos cards ficam na cor normal do texto, e não na cor de fala do tema.
+- Names that aren't in the panel show their initial instead of a picture.
+- Photos are saved in your ST's `user/images/PhoneUI` folder. The exported file only stores their paths, not the images.
+- Quotes inside the cards use the normal text color instead of the theme's dialogue color.
+- The settings panel is in Portuguese.
