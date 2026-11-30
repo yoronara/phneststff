@@ -422,6 +422,69 @@ function renderLock(nameRaw, time, date, body) {
         + '</div>';
 }
 
+
+/* ---------- dating app ---------- */
+function datingPhotos(person) {
+    if (!person) return [];
+    const ph = person.photos || [];
+    const dating = ph.filter(p => p.src && photoUse(p) === 'dating');
+    const pics = dating.length ? dating : ph.filter(p => p.src && photoUse(p) === 'profile');
+    const list = pics.map(p => p.src);
+    if (!list.length && person.pfp) list.push(person.pfp);
+    return list.slice(0, 5);
+}
+const DATE_GRAD = 'linear-gradient(135deg,#ff5f8f,#ff8a5c)';
+function roundBtn(size, color, inner) {
+    return `<span style="width:${size}px;height:${size}px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#111;border:1.5px solid ${color};color:${color};box-shadow:0 4px 14px rgba(0,0,0,.35);">${inner}</span>`;
+}
+function renderDate(nameRaw, age, dist, bio) {
+    const person = findPerson(nameRaw);
+    const name = person?.name || nameRaw;
+    const pics = datingPhotos(person);
+    const main = pics[0];
+    const photo = main
+        ? `background:url(&quot;${esc(main)}&quot;) center/cover no-repeat,#222;`
+        : `background:${DATE_GRAD};`;
+    const dots = pics.length > 1
+        ? `<div style="position:absolute;left:10px;right:10px;top:8px;display:flex;gap:4px;">${pics.map((_, i) => `<div style="flex:1;height:3px;border-radius:2px;background:${i === 0 ? '#fff' : 'rgba(255,255,255,.35)'};"></div>`).join('')}</div>` : '';
+    const heart = 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z';
+    const star = 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z';
+    const pin = 'M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z';
+    const bolt = 'M13 2 4 14h7l-1 8 9-12h-7z';
+    const back = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3';
+    return `<div style="width:330px;max-width:100%;background:#0b0b0d;color:#fff;border-radius:28px;margin:10px 0;overflow:hidden;border:1px solid #222;${IOS_FONT}padding:10px 10px 14px;box-sizing:border-box;">`
+        + `<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 8px 10px;color:#8a8a8f;">${SVG('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', 22)}<span style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:20px;letter-spacing:-.5px;background:${DATE_GRAD};-webkit-background-clip:text;background-clip:text;color:transparent;"><span style="color:#ff6f7d;display:inline-flex;">${SVG(heart, 22, true)}</span>match</span>${SVG(ICON.chat, 22)}</div>`
+        + `<div style="position:relative;width:100%;aspect-ratio:3/4.2;border-radius:18px;overflow:hidden;${photo}">`
+        + dots
+        + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(0,0,0,.85) 100%);"></div>'
+        + `<div style="position:absolute;left:16px;right:16px;bottom:14px;">`
+        + `<div style="font-size:30px;font-weight:800;line-height:34px;">${esc(name)} <span style="font-weight:400;">${esc(age || '')}</span></div>`
+        + (dist ? `<div style="display:flex;align-items:center;gap:5px;font-size:14px;opacity:.85;margin-top:4px;">${SVG(pin, 15)}${esc(dist)}</div>` : '')
+        + (bio ? `<div style="font-size:15px;line-height:20px;margin-top:8px;opacity:.95;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${esc(bio)}</div>` : '')
+        + '</div></div>'
+        + `<div style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:14px;">`
+        + roundBtn(44, '#f5b748', SVG(back, 20)) + roundBtn(58, '#ff4d6d', SVG(ICON.x, 26)) + roundBtn(44, '#3fa9f5', SVG(star, 20, true)) + roundBtn(58, '#2fd38a', SVG(heart, 28, true)) + roundBtn(44, '#a463f2', SVG(bolt, 20, true))
+        + '</div></div>';
+}
+function renderMatch(a, b) {
+    const pa = findPerson(a); const pb = findPerson(b);
+    const pic = (p, n, rot) => {
+        const src = datingPhotos(p)[0] || p?.pfp;
+        const inner = src ? `background:url(&quot;${esc(src)}&quot;) center/cover no-repeat;` : `background:${DATE_GRAD};display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800;`;
+        return `<div style="width:120px;height:120px;border-radius:50%;border:4px solid #fff;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:rotate(${rot}deg);${inner}">${src ? '' : esc((n || '?')[0].toUpperCase())}</div>`;
+    };
+    const bg = datingPhotos(pb)[0] || pb?.pfp;
+    return `<div style="position:relative;width:330px;max-width:100%;aspect-ratio:9/16;border-radius:28px;margin:10px 0;overflow:hidden;color:#fff;${IOS_FONT}background:${bg ? `url(&quot;${esc(bg)}&quot;) center/cover no-repeat,` : ''}#111;">`
+        + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,10,20,.55),rgba(10,5,10,.88));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);"></div>'
+        + '<div style="position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px;text-align:center;">'
+        + `<div style="font-size:42px;font-weight:900;font-style:italic;letter-spacing:-1px;line-height:46px;background:${DATE_GRAD};-webkit-background-clip:text;background-clip:text;color:transparent;">New match!</div>`
+        + `<div style="font-size:15px;opacity:.85;margin-top:8px;">You and ${esc(pb?.name || b)} liked each other.</div>`
+        + `<div style="display:flex;margin:30px 0 34px;">${pic(pa, a, -8)}<div style="margin-left:-22px;">${pic(pb, b, 8)}</div></div>`
+        + `<div style="width:100%;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.95);color:#888;border-radius:24px;padding:12px 16px;box-sizing:border-box;font-size:14px;text-align:left;"><span style="flex:1;">Say something nice…</span><span style="color:#ff5f8f;font-weight:700;">Send</span></div>`
+        + '<div style="margin-top:16px;font-size:14px;font-weight:700;opacity:.8;letter-spacing:.5px;">KEEP SWIPING</div>'
+        + '</div></div>';
+}
+
 const BUTTONS = {
     follow: '<div style="flex:1;background:#0095f6;border-radius:8px;padding:6px 0;">Follow</div><div style="flex:1;background:#262626;border-radius:8px;padding:6px 0;">Message</div>',
     following: '<div style="flex:1;background:#262626;border-radius:8px;padding:6px 0;">Following ⌄</div><div style="flex:1;background:#262626;border-radius:8px;padding:6px 0;">Message</div>',
@@ -461,7 +524,7 @@ function renderProfile(nameRaw) {
 function fillMounts(root = document) {
     root.querySelectorAll('.mes_text [class*="pui-mount"]').forEach(el => {
         if (el.dataset.puiDone === '1') return;
-        const type = (el.className.match(/pui-(x|post|story|ig|lock)\b/) || [])[1];
+        const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match)\b/) || [])[1];
         const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => s.textContent);
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
@@ -471,6 +534,8 @@ function fillMounts(root = document) {
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
+            if (type === 'date') html = renderDate(a[0], a[1], a[2], a[3]);
+            if (type === 'match') html = renderMatch(a[0], a[1]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
         if (html) { el.innerHTML = html; el.dataset.puiDone = '1'; el.style.display = 'block'; }
     });
@@ -529,6 +594,10 @@ function staticScripts() {
             '\n<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div></div></div>'),
         script('Tela de bloqueio', String.raw`/^\[\[lock:([^|\]]+)\|([^|\]]*)\|([^\]]*)\]\]\n((?:(?!\[\[\/lock\]\])[^\n]*\n)*?)\[\[\/lock\]\]$/gmi`,
             MOUNT('lock', ARG(1) + ARG(2) + ARG(3) + '<span class="pui-arg" style="display:none;white-space:pre;">$4</span>')),
+        script('App de namoro', String.raw`/\[\[(?:date|dating|tinder):([^|\]]+)\|([^|\]]*)\|([^|\]]*)(?:\|([^\]]*))?\]\]/gi`,
+            MOUNT('date', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
+        script('Match', String.raw`/\[\[match:([^|\]]+)\|([^\]]+)\]\]/gi`,
+            MOUNT('match', ARG(1) + ARG(2))),
         script('Post no X', String.raw`/\[\[x:([^|\]]+)\|([^|\]]*)\|([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('x', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
         script('Post no insta', String.raw`/\[\[post:([^|\]]+)\|([^|\]]*)(?:\|([^\]]*))?\]\]/gi`,
@@ -634,6 +703,10 @@ PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 [[/lock]]
 The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
 
+DATING APP (one line each): a profile someone is swiping on: [[date:Name|age|distance|short bio]]
+A match between two people: [[match:Phone owner|Other person]]
+Example: [[date:Sarah|27|3 km away|gym, runs, bad decisions]]
+
 INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the profile contains, as described below.
 
 Accounts (each person uses different handles on Instagram and X; never swap them):
@@ -643,7 +716,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms:...]] / :: / >> / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name|age|distance|bio]], [[match:Name|Name]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -809,7 +882,7 @@ function renderBody(person) {
   <div class="pui-thumb" title="Trocar imagem"></div>
   <div class="pui-photo-main">
     <textarea class="text_pole" rows="2" placeholder="Descreva a foto pro bot (em inglês)"></textarea>
-    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option></select>
+    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option><option value="dating">Namoro</option></select>
   </div>
   <div class="pui-photo-btns">
     <div class="menu_button fa-solid fa-arrow-up" title="Subir"></div>
