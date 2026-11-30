@@ -354,59 +354,66 @@ function parseSmsHeader(inner, fallbackOwner) {
     return { contact, saved, time, ownerName, owner };
 }
 
-// works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
-// the header is the person they are texting.
-function resolveSms(headerInner, body, msg) {
+// person by name, also accepting "Sarah J." / "Simon G Riley" (first word)
+function personOf(n) {
+    n = String(n || '').trim();
+    return n ? (findPerson(n) || findPerson(n.split(/[\s.]+/)[0]) || null) : null;
+}
+
+// reads every line of an SMS block and works out who sent it
+function parseSmsItems(headerInner, body, msg) {
     const lines = String(body || '').split('\n').map(l => l.trim()).filter(l => l && !/^delivered$/i.test(l));
     const h = parseSmsHeader(headerInner, null) || { contact: String(headerInner).split('|')[0].trim(), saved: '', time: '', ownerName: '' };
     const ctx = getContext();
-    const pn = n => { const p = findPerson(n) || findPerson(String(n || '').split(/\s+/)[0]); return p?.name || n; };
-    const sides = [pn(ctx.name1), pn(ctx.name2)];
-    const same = (a, b) => { if (!a || !b) return false; const pa = findPerson(a); const pb = findPerson(b); return pa && pb ? pa === pb : slug(a) === slug(b); };
-    const items = lines.map(line => {
-        let m = line.match(/^(>>|::|<<|⇢)\s?(.*)$/);
-        if (m) return { mark: m[1] === '>>' || m[1] === '⇢' ? 'out' : 'in', text: m[2] };
-        m = line.match(/^[@＠]?([^:\n]{1,40}?):\s?(.+)$/);
-        if (m && (findPerson(m[1].trim()) || same(m[1].trim(), h.contact) || same(m[1].trim(), sides[0]) || same(m[1].trim(), sides[1])))
-            return { name: m[1].trim(), text: m[2] };
-        // "@Sarah hey" / "@sarah - hey" / "@Sarah Jenkins: hey": a known name right after the @
-        if (/^[@＠]/.test(line)) {
+    const canon = n => personOf(n)?.name || String(n || '').trim();
+    const same = (x, y) => { if (!x || !y) return false; const px = personOf(x); const py = personOf(y); return px && py ? px === py : slug(x) === slug(y); };
+    const sides = [canon(ctx.name1), canon(ctx.name2)];
+    // ">>" is the author of this chat message: you in your messages, the bot's character in the bot's
+    const author = msg?.is_user === false ? canon(msg.name || ctx.name2) : sides[0];
+    const counterpart = n => [h.contact, h.ownerName, ...sides].find(x => x && !same(x, n)) || '';
+    const items = [];
+    for (const line of lines) {
+        let m = line.match(/^(>>|⇢)\s?(.*)$/);
+        if (m) { items.push({ name: author, text: m[2] }); continue; }
+        m = line.match(/^(::|<<)\s?(.*)$/);
+        if (m) { items.push({ name: canon(counterpart(author)), text: m[2] }); continue; }
+        const at = /^[@＠]/.test(line);
+        m = line.match(/^[@＠]?\s*([^:\n]{1,40}?)\s*:\s?(.+)$/);
+        if (m && (at || personOf(m[1]) || same(m[1], h.contact) || same(m[1], sides[0]) || same(m[1], sides[1]))) {
+            items.push({ name: canon(m[1]), text: m[2] }); continue;
+        }
+        if (at) {
+            // "@Sarah hey" / "@sarah - hey": a known name right after the @
             const rest = line.replace(/^[@＠]\s*/, '');
             const names = [];
             for (const p of S().people) for (const n of [p.name, ...(p.aliases || []), p.ig?.user, p.x?.user]) if (n && !n.includes('{{')) names.push([n, p.name]);
             for (const n of sides) if (n) names.push([n, n]);
             names.sort((x, y) => y[0].length - x[0].length);
             const hit = names.find(([n]) => rest.toLowerCase().startsWith(n.toLowerCase()) && !/[a-z0-9]/i.test(rest.charAt(n.length) || ' '));
-            if (hit) return { name: hit[1], text: rest.slice(hit[0].length).replace(/^\s*[:\-–—>|]*\s*/, '') || '…' };
-            const w = rest.match(/^(\S+)\s*[:\-–—]?\s*(.*)$/);
-            if (w) return { name: w[1], text: w[2] || '…' };
+            if (hit) { items.push({ name: hit[1], text: rest.slice(hit[0].length).replace(/^\s*[\-–—>|]*\s*/, '') || '…' }); continue; }
+            const w = rest.match(/^(\S+)\s*[\-–—]?\s*(.*)$/);
+            if (w) { items.push({ name: canon(w[1]), text: w[2] || '…' }); continue; }
         }
-        return { mark: 'in', text: line };
-    });
-    const named = items.filter(x => x.name);
-    let ownerName; let contact;
-    if (named.length) {
-        // the last person who texted is holding the phone
-        ownerName = named[named.length - 1].name;
-        const other = named.map(x => x.name).find(n => !same(n, ownerName));
-        if (h.contact && !same(h.contact, ownerName)) contact = h.contact;
-        else if (other) contact = other;
-        else contact = sides.find(n => n && !same(n, ownerName)) || h.contact;
-    } else {
-        // old style (>> / ::): the header is the contact, the phone is the other one
-        contact = h.contact;
-        const def = smsDefaultOwner(msg, [h.contact]);
-        ownerName = (h.ownerName && !same(h.ownerName, contact)) ? h.ownerName
-            : (def && !same(def.name, contact)) ? def.name
-            : sides.find(n => n && !same(n, contact)) || '';
+        items.push({ name: canon(counterpart(author)), text: line });
     }
-    const owner = findPerson(ownerName);
-    const cp = findPerson(contact);
-    const msgs = items.map(x => ({ out: x.name ? same(x.name, ownerName) : x.mark === 'out', text: x.text }));
+    return { h, items, same, sides };
+}
+
+// works out the whole chat. Rule: the phone on screen belongs to whoever sent the last message;
+// the header is the person they are texting.
+function resolveSms(headerInner, body, msg) {
+    const { h, items, same, sides } = parseSmsItems(headerInner, body, msg);
+    const ownerName = items.length ? items[items.length - 1].name : (h.ownerName || sides[0]);
+    let contact = items.map(x => x.name).find(n => !same(n, ownerName));
+    if (!contact) contact = (h.contact && !same(h.contact, ownerName)) ? h.contact
+        : [h.ownerName, ...sides].find(n => n && !same(n, ownerName)) || h.contact;
+    const owner = personOf(ownerName);
+    const cp = personOf(contact);
+    const msgs = items.map(x => ({ out: same(x.name, ownerName), text: x.text, name: x.name }));
     let saved = same(h.contact, contact) ? h.saved : '';
     if (saved && (same(saved, ownerName) || same(saved, contact))) saved = '';
     const title = saved || savedName(owner, contact) || cp?.name || contact;
-    return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName, msgs };
+    return { contact: cp?.name || contact, cp, saved, title, time: h.time, owner, ownerName: owner?.name || ownerName, msgs, same };
 }
 
 // fixes the field order of SMS headers ([[sms:Contact|Saved as|time|Owner]]) without adding anything
@@ -425,10 +432,25 @@ function normalizeSms(text) {
     });
 }
 
-// draws a whole SMS chat
-function renderSms(headerInner, body, msg) {
+// draws a whole SMS chat; earlier chats between the same two people in the same message
+// show above, like the history on a real phone
+function renderSms(headerInner, body, msg, index) {
     const r = resolveSms(headerInner, body, msg);
-    const bubbles = r.msgs.map(x => `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`).join('');
+    const groups = [];
+    if (msg?.mes && Number.isInteger(index) && index > 0) {
+        const re = /^\[\[sms:([^\]\n]+)\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+        const blocks = [...String(msg.mes).replace(/^⇢ /gm, '>> ').matchAll(re)];
+        blocks.slice(0, index).forEach(b => {
+            const o = resolveSms(b[1], b[2], msg);
+            const pair = [o.ownerName, o.contact];
+            if (pair.some(n => r.same(n, r.ownerName)) && pair.some(n => r.same(n, r.contact)))
+                groups.push({ time: o.time, msgs: o.msgs.map(x => ({ ...x, out: r.same(x.name, r.ownerName) })) });
+        });
+    }
+    groups.push({ time: groups.length ? r.time : '', msgs: r.msgs });
+    const bubble = x => `<div style="${x.out ? BUBBLE_OUT : BUBBLE_IN + 'margin:0 0 6px 0;max-width:75%;'}">${esc(x.text)}</div>`;
+    const sep = t => t ? `<div style="text-align:center;color:#8e8e93;font-size:11px;margin:6px 0;">${esc(t)}</div>` : '';
+    const bubbles = groups.map(g => sep(g.time) + g.msgs.map(bubble).join('')).join('');
     return PHONE_OPEN
         + `${HEADER_OPEN}<div style="display:flex;justify-content:center;margin:0 0 6px 0;">${pfpHtml(r.cp, r.contact, 44)}</div><b>${esc(r.title)}</b><br><span style="color:#8e8e93;font-size:12px;">${esc(r.time || '')}</span></div>`
         + `<div style="padding:12px;">${bubbles}<div style="color:#8e8e93;font-size:11px;text-align:right;">Delivered</div></div></div>`;
@@ -773,7 +795,10 @@ function fillMounts(root = document) {
             if (type === 'post') { const [n, id] = a[0].split('#'); html = renderPost(n, id || existingPostId(n, a[1]), a[1], a[2]); }
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
-            if (type === 'sms') html = renderSms(a[0], a[1], getContext().chat?.[Number(mesId)]);
+            if (type === 'sms') {
+                const all = [...(el.closest('.mes_text') || root).querySelectorAll('[class*="pui-sms"]')];
+                html = renderSms(a[0], a[1], getContext().chat?.[Number(mesId)], all.indexOf(el));
+            }
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
             if (type === 'date') html = renderDate(a[0], a[1] || '', a[2] || '', a[3] || '');
             if (type === 'match') html = a[1] ? renderMatch(a[0], a[1]) : renderMatch('', a[0]);
