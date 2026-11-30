@@ -292,7 +292,7 @@ function renderX(nameRaw, time, text, statsText, seed, photoId) {
     const user = x?.user || slug(nameRaw);
     const st = fillStats(parseStats(statsText), x?.followers || '150', seed, 'x');
     const stat = (icon, n) => `<span style="display:inline-flex;align-items:center;gap:5px;">${SVG(ICON[icon], 17)}${n ? fmt(n) : ''}</span>`;
-    return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px 0;${FONT}">`
+    return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px auto;${FONT}">`
         + `<div style="display:flex;gap:10px;align-items:center;font-size:15px;line-height:20px;">${pfpHtml(person, display, 36)}<div style="min-width:0;"><b>${esc(display)}</b><br><span style="color:#71767b;">@${esc(user)} · ${esc(time || 'now')}</span></div></div>`
         + (text ? `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>` : '<div style="height:10px;"></div>')
         + (xph?.src ? `<img src="${esc(xph.src)}" alt="" style="display:block;width:100%;max-height:520px;object-fit:cover;border-radius:16px;border:1px solid #2f3336;margin:0 0 10px;background:#16181c;">` : '')
@@ -310,7 +310,7 @@ function renderPost(nameRaw, id, caption, statsText) {
     const img = ph?.src
         ? `<img src="${esc(ph.src)}" alt="" style="display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#1a1a1a;">`
         : `<div style="width:100%;aspect-ratio:4/5;background:#1a1a1a;display:flex;align-items:center;justify-content:center;color:#8e8e8e;">${SVG(ICON.camapp, 40)}</div>`;
-    return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px 0;${FONT}overflow:hidden;">`
+    return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px auto;${FONT}overflow:hidden;">`
         + `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:14px;font-weight:600;">${pfpHtml(person, nameRaw, 32)}${esc(user)}</div>`
         + img
         + `<div style="display:flex;gap:14px;align-items:center;padding:10px 12px 4px;">${SVG(ICON.like, 24)}${SVG(ICON.comment, 24)}${SVG(ICON.send, 24)}<span style="margin-left:auto;">${SVG(ICON.save, 24)}</span></div>`
@@ -325,7 +325,7 @@ function renderStory(nameRaw, id, text) {
     if (ph && isPhotoDesc(text, ph)) text = '';
     const user = person?.ig?.user || slug(nameRaw);
     const bg = ph?.src ? `url(&quot;${esc(ph.src)}&quot;) center/cover no-repeat,#111` : '#111';
-    return `<div style="position:relative;width:240px;max-width:100%;aspect-ratio:9/16;border-radius:14px;margin:8px 0;overflow:hidden;background:${bg};color:#fff;${FONT}">`
+    return `<div style="position:relative;width:240px;max-width:100%;aspect-ratio:9/16;border-radius:14px;margin:8px auto;overflow:hidden;background:${bg};color:#fff;${FONT}">`
         + '<div style="position:absolute;left:8px;right:8px;top:8px;height:2px;border-radius:2px;background:rgba(255,255,255,.9);"></div>'
         + `<div style="position:absolute;left:10px;top:16px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.7);">${pfpHtml(person, nameRaw, 28)}${esc(user)}</div>`
         + (text ? `<div style="position:absolute;left:12px;right:12px;bottom:24%;text-align:center;font-size:15px;line-height:20px;font-weight:600;"><span style="background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone;">${esc(text)}</span></div>` : '')
@@ -410,7 +410,7 @@ function renderLock(nameRaw, time, date, body) {
     const wifi = '<svg width="16" height="12" viewBox="0 0 16 12" fill="#fff"><path d="M8 12 5.6 9.3a3.4 3.4 0 0 1 4.8 0zM3.3 6.9a6.6 6.6 0 0 1 9.4 0l-1.5 1.6a4.4 4.4 0 0 0-6.4 0zM.9 4.4a10 10 0 0 1 14.2 0l-1.5 1.6a7.8 7.8 0 0 0-11.2 0z"/></svg>';
     const batt = '<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="#fff" stroke-opacity=".45"/><rect x="2" y="2" width="16" height="9" rx="2" fill="#fff"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" fill="#fff" fill-opacity=".45"/></svg>';
     const circle = 'width:50px;height:50px;border-radius:50%;background:rgba(30,30,34,.45);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);display:flex;align-items:center;justify-content:center;';
-    return `<div style="position:relative;width:340px;max-width:100%;aspect-ratio:9/19.5;border-radius:48px;margin:10px 0;overflow:hidden;border:8px solid #0c0c0e;box-shadow:0 0 0 2px #2a2a2e,0 18px 40px rgba(0,0,0,.45);background:${wall}linear-gradient(165deg,#4a3358 0%,#23202c 45%,#0d0d10 100%);color:#fff;${IOS_FONT}display:flex;flex-direction:column;">`
+    return `<div style="position:relative;width:340px;max-width:100%;aspect-ratio:9/19.5;border-radius:48px;margin:10px auto;overflow:hidden;border:8px solid #0c0c0e;box-shadow:0 0 0 2px #2a2a2e,0 18px 40px rgba(0,0,0,.45);background:${wall}linear-gradient(165deg,#4a3358 0%,#23202c 45%,#0d0d10 100%);color:#fff;${IOS_FONT}display:flex;flex-direction:column;">`
         + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.28) 0%,rgba(0,0,0,0) 32%,rgba(0,0,0,0) 55%,rgba(0,0,0,.45) 100%);"></div>'
         + `<div style="position:relative;display:flex;justify-content:space-between;align-items:center;padding:14px 26px 0;height:24px;font-size:14px;font-weight:600;"><span style="display:flex;gap:6px;align-items:center;">${bars}<span style="font-size:13px;">${esc(owner?.carrier || 'EE')}</span></span><span style="position:absolute;left:50%;top:10px;transform:translateX(-50%);width:110px;height:30px;border-radius:16px;background:#000;"></span><span style="display:flex;gap:6px;align-items:center;">${wifi}${batt}</span></div>`
         + `<div style="position:relative;display:flex;justify-content:center;margin-top:18px;opacity:.9;">${SVG(ICON.lock, 18)}</div>`
@@ -452,8 +452,8 @@ function renderDate(nameRaw, age, dist, bio) {
     const pin = 'M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z';
     const bolt = 'M13 2 4 14h7l-1 8 9-12h-7z';
     const back = 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3';
-    return `<div style="width:330px;max-width:100%;background:#0b0b0d;color:#fff;border-radius:28px;margin:10px 0;overflow:hidden;border:1px solid #222;${IOS_FONT}padding:10px 10px 14px;box-sizing:border-box;">`
-        + `<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 8px 10px;color:#8a8a8f;">${SVG('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', 22)}<span style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:20px;letter-spacing:-.5px;background:${DATE_GRAD};-webkit-background-clip:text;background-clip:text;color:transparent;"><span style="color:#ff6f7d;display:inline-flex;">${SVG(heart, 22, true)}</span>match</span>${SVG(ICON.chat, 22)}</div>`
+    return `<div style="width:330px;max-width:100%;background:#0b0b0d;color:#fff;border-radius:28px;margin:10px auto;overflow:hidden;border:1px solid #222;${IOS_FONT}padding:10px 10px 14px;box-sizing:border-box;">`
+        + `<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 8px 10px;color:#8a8a8f;">${SVG('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', 22)}<span style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:20px;letter-spacing:-.5px;color:#ff5a78;text-shadow:0 2px 12px rgba(0,0,0,.5);"><span style="color:#ff6f7d;display:inline-flex;">${SVG(heart, 22, true)}</span>match</span>${SVG(ICON.chat, 22)}</div>`
         + `<div style="position:relative;width:100%;aspect-ratio:3/4.2;border-radius:18px;overflow:hidden;${photo}">`
         + dots
         + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(0,0,0,.85) 100%);"></div>'
@@ -474,10 +474,10 @@ function renderMatch(a, b) {
         return `<div style="width:120px;height:120px;border-radius:50%;border:4px solid #fff;box-shadow:0 10px 30px rgba(0,0,0,.5);transform:rotate(${rot}deg);${inner}">${src ? '' : esc((n || '?')[0].toUpperCase())}</div>`;
     };
     const bg = datingPhotos(pb)[0] || pb?.pfp;
-    return `<div style="position:relative;width:330px;max-width:100%;aspect-ratio:9/16;border-radius:28px;margin:10px 0;overflow:hidden;color:#fff;${IOS_FONT}background:${bg ? `url(&quot;${esc(bg)}&quot;) center/cover no-repeat,` : ''}#111;">`
+    return `<div style="position:relative;width:330px;max-width:100%;aspect-ratio:9/16;border-radius:28px;margin:10px auto;overflow:hidden;color:#fff;${IOS_FONT}background:${bg ? `url(&quot;${esc(bg)}&quot;) center/cover no-repeat,` : ''}#111;">`
         + '<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,10,20,.55),rgba(10,5,10,.88));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);"></div>'
         + '<div style="position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px;text-align:center;">'
-        + `<div style="font-size:42px;font-weight:900;font-style:italic;letter-spacing:-1px;line-height:46px;background:${DATE_GRAD};-webkit-background-clip:text;background-clip:text;color:transparent;">New match!</div>`
+        + `<div style="font-size:42px;font-weight:900;font-style:italic;letter-spacing:-1px;line-height:46px;color:#ff5a78;text-shadow:0 2px 12px rgba(0,0,0,.5);">New match!</div>`
         + `<div style="font-size:15px;opacity:.85;margin-top:8px;">You and ${esc(pb?.name || b)} liked each other.</div>`
         + `<div style="display:flex;margin:30px 0 34px;">${pic(pa, a, -8)}<div style="margin-left:-22px;">${pic(pb, b, 8)}</div></div>`
         + `<div style="width:100%;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.95);color:#888;border-radius:24px;padding:12px 16px;box-sizing:border-box;font-size:14px;text-align:left;"><span style="flex:1;">Say something nice…</span><span style="color:#ff5f8f;font-weight:700;">Send</span></div>`
@@ -509,7 +509,7 @@ function renderProfile(nameRaw) {
     const bio = [`<b>${esc(ig.display || person.name)}</b>`, ...String(ig.bio || '').split('\n').filter(Boolean).map(esc)].join('<br>');
     const hl = (ig.highlights || []).filter(Boolean);
     const posts = fmt(parseCount(ig.posts) + added);
-    return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px 0;${FONT}overflow:hidden;">`
+    return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px auto;${FONT}overflow:hidden;">`
         + `<div style="padding:12px 14px;font-size:16px;line-height:22px;font-weight:700;border-bottom:1px solid #262626;">${esc(ig.user)}</div>`
         + `<div style="display:flex;align-items:center;gap:20px;padding:14px;">${pfpHtml(person, person.name, 76)}`
         + `<div style="display:flex;flex:1;justify-content:space-around;text-align:center;font-size:13px;line-height:18px;"><div><b style="font-size:16px;">${posts}</b><br>posts</div><div><b style="font-size:16px;">${esc(ig.followers)}</b><br>followers</div><div><b style="font-size:16px;">${esc(ig.following)}</b><br>following</div></div></div>`
@@ -564,7 +564,7 @@ function script(name, findRegex, replaceString) {
 }
 
 const PFP_SPAN = (size, extra) => `<span class="pfp pfp-$1" style="display:block;width:${size}px;height:${size}px;border-radius:50%;${extra}background:#3a3a3c center/cover no-repeat;"></span>`;
-const PHONE_OPEN = `<div style="max-width:420px;background:#000;color:#f2f2f7;border:1px solid #2c2c2e;border-radius:14px;margin:8px 0;${FONT}overflow:hidden;">`;
+const PHONE_OPEN = `<div style="max-width:420px;background:#000;color:#f2f2f7;border:1px solid #2c2c2e;border-radius:14px;margin:8px auto;${FONT}overflow:hidden;">`;
 const HEADER_OPEN = '<div style="background:#1c1c1e;padding:10px 12px;font-size:15px;line-height:20px;text-align:center;border-bottom:1px solid #2c2c2e;">';
 const BUBBLE_IN = 'background:#2c2c2e;border-radius:16px;padding:7px 12px;width:fit-content;font-size:14px;line-height:19px;';
 const BUBBLE_OUT = 'background:#0a84ff;border-radius:16px;padding:7px 12px;margin:0 0 6px auto;max-width:75%;width:fit-content;font-size:14px;line-height:19px;';
@@ -1119,11 +1119,41 @@ function openComposer() {
     render();
 }
 
+function placeComposerBtn() {
+    let btn = document.getElementById('pui_compose_btn');
+    if (!btn) {
+        btn = document.createElement('div');
+        btn.id = 'pui_compose_btn';
+        btn.className = 'fa-solid fa-mobile-screen-button interactable';
+        btn.title = 'Postar (Phone UI)';
+        btn.tabIndex = 0;
+        btn.addEventListener('click', openComposer);
+    }
+    // ao lado dos botões de cima (ex.: o cachorrinho do Guided Generations)
+    const dog = document.querySelector('#send_form .fa-dog');
+    const sib = dog ? (dog.closest('button, .menu_button, [class*="button"]') || dog) : null;
+    if (sib && sib.parentElement) {
+        if (btn.nextElementSibling !== sib) sib.parentElement.insertBefore(btn, sib);
+        btn.classList.add('pui-in-bar');
+        document.getElementById('pui_bar')?.remove();
+        return true;
+    }
+    let bar = document.getElementById('pui_bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'pui_bar';
+        const form = document.getElementById('send_form');
+        if (!form) return false;
+        form.insertBefore(bar, form.firstChild);
+    }
+    if (btn.parentElement !== bar) bar.appendChild(btn);
+    return false;
+}
+
 function initComposer() {
-    if (document.getElementById('pui_compose_btn')) return;
-    const btn = $('<div id="pui_compose_btn" class="fa-solid fa-mobile-screen-button interactable" title="Postar (Phone UI)" tabindex="0"></div>');
-    btn.on('click', openComposer);
-    $('#leftSendForm').append(btn);
+    placeComposerBtn();
+    let tries = 0;
+    const t = setInterval(() => { if (placeComposerBtn() || ++tries > 30) clearInterval(t); }, 1000);
 }
 
 /* ======================================================================
