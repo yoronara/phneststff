@@ -22,7 +22,7 @@ const VERSION = 2;
      name, aliases[], pfp,
      ig: { enabled, user, display, bio, posts, followers, following, highlights[], button, note },
      x:  { enabled, user, display, followers },
-     photos: [{ id, src, desc, posted }]   // posted = already on the profile before the story
+     photos: [{ id, src, desc, use }]   // use: 'profile' (already posted before the story) | 'post' | 'story' | 'any'
    }
    ====================================================================== */
 
@@ -50,7 +50,7 @@ function migratePerson(p) {
             highlights: ins.highlights || [], button: ins.button || 'follow', note: ins.note || '',
         } : emptyIg(p.name, false),
         x: emptyX(p.name, false),
-        photos: (ins?.photos || []).map(ph => ({ id: newId(), src: ph.src, desc: ph.desc || '', posted: true })),
+        photos: (ins?.photos || []).map(ph => ({ id: newId(), src: ph.src, desc: ph.desc || '', use: 'profile' })),
     };
     if (p.x) out.x = { ...out.x, ...p.x, enabled: true };
     return out;
@@ -170,16 +170,33 @@ function fillStats(given, followers, seed, kind) {
 
 const POST_RE = /\[\[post:([^|\]#]+)(?:#([\w-]+))?\|([^\]]*)\]\]/gi;
 const STORY_RE = /\[\[story:([^|\]#]+)(?:#([\w-]+))?(?:\|([^\]]*))?\]\]/gi;
+const XPOST_RE = /\[\[x:([^|\]#]+)#([\w-]+)\|[^|\]]*\|([^|\]]*)/gi;
+
+function photoUse(ph) { return ph.use || (ph.posted ? 'profile' : 'any'); }
 
 function chatPosts() {
     const chat = getContext().chat || [];
-    const posts = []; const stories = [];
+    const posts = []; const stories = []; const xs = [];
     chat.forEach((m, i) => {
         if (!m?.mes) return;
         for (const x of m.mes.matchAll(POST_RE)) if (x[2]) posts.push({ mes: i, name: x[1], id: x[2], rest: x[3] });
-        for (const x of m.mes.matchAll(STORY_RE)) if (x[2]) stories.push({ mes: i, name: x[1], id: x[2] });
+        for (const x of m.mes.matchAll(STORY_RE)) if (x[2]) stories.push({ mes: i, name: x[1], id: x[2], rest: x[3] || '' });
+        for (const x of m.mes.matchAll(XPOST_RE)) xs.push({ mes: i, name: x[1], id: x[2], rest: x[3] || '' });
     });
-    return { posts, stories };
+    return { posts, stories, xs };
+}
+
+/* true when a caption/story text is just the photo description copied over */
+function isPhotoDesc(text, photo) {
+    const a = normCaption(text); const b = normCaption(photo?.desc);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.length >= 20 && (b.includes(a) || a.includes(b))) return true;
+    const wa = new Set(a.split(/[^a-z0-9à-ú]+/).filter(w => w.length > 2));
+    const wb = new Set(b.split(/[^a-z0-9à-ú]+/).filter(w => w.length > 2));
+    if (wa.size < 4) return false;
+    let common = 0; wa.forEach(w => { if (wb.has(w)) common++; });
+    return common / wa.size >= 0.7;
 }
 
 function normCaption(c) { return String(c ?? '').split('|')[0].trim().toLowerCase().replace(/\s+/g, ' '); }
@@ -192,28 +209,30 @@ function existingPostId(nameRaw, rest) {
 }
 
 function availablePhotos(person, kind) {
-    const { posts, stories } = chatPosts();
-    const used = new Set((kind === 'story' ? stories : posts).map(p => p.id));
-    if (kind === 'post') person.photos.forEach(p => { if (p.posted) used.add(p.id); });
-    return person.photos.filter(p => p.src && !used.has(p.id));
+    const { posts, stories, xs } = chatPosts();
+    const used = new Set([...posts, ...stories, ...xs].map(p => p.id));
+    const allowed = kind === 'story' ? ['story', 'any'] : ['post', 'any'];
+    return person.photos.filter(p => p.src && !used.has(p.id) && allowed.includes(photoUse(p)));
 }
 
 /* pending picks: chosen before each generation and told to the model */
 const pending = { post: {}, story: {} };
 
 function pickPending() {
-    for (const kind of ['post', 'story']) {
-        pending[kind] = {};
-        for (const p of S().people) {
-            const free = availablePhotos(p, kind);
-            if (free.length) pending[kind][slug(p.name)] = free[Math.floor(Math.random() * free.length)].id;
-        }
+    pending.post = {}; pending.story = {};
+    for (const p of S().people) {
+        const k = slug(p.name);
+        const fp = availablePhotos(p, 'post');
+        if (fp.length) pending.post[k] = fp[Math.floor(Math.random() * fp.length)].id;
+        const fs = availablePhotos(p, 'story').filter(f => f.id !== pending.post[k]);
+        if (fs.length) pending.story[k] = fs[Math.floor(Math.random() * fs.length)].id;
     }
 }
 
 /* give every new [[post:...]] / [[story:...]] in a message a fixed photo id */
 function assignIds(text) {
-    const takenNow = { post: new Set(), story: new Set() };
+    const taken = new Set();
+    const takenNow = { post: taken, story: taken };
     const pick = (kind, nameRaw) => {
         const person = findPerson(nameRaw);
         if (!person) return null;
@@ -262,8 +281,11 @@ function photoById(id) {
     return null;
 }
 
-function renderX(nameRaw, time, text, statsText, seed) {
+function renderX(nameRaw, time, text, statsText, seed, photoId) {
     const person = findPerson(nameRaw);
+    const xph = photoId ? photoById(photoId)?.photo : null;
+    if (xph && isPhotoDesc(text, xph)) text = '';
+    if (!String(text ?? '').trim()) text = '';
     const x = person?.x?.enabled ? person.x : null;
     const display = x?.display || person?.name || nameRaw;
     const user = x?.user || slug(nameRaw);
@@ -271,7 +293,8 @@ function renderX(nameRaw, time, text, statsText, seed) {
     const stat = (icon, n) => `<span style="display:inline-flex;align-items:center;gap:5px;">${SVG(ICON[icon], 17)}${n ? fmt(n) : ''}</span>`;
     return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px 0;${FONT}">`
         + `<div style="display:flex;gap:10px;align-items:center;font-size:15px;line-height:20px;">${pfpHtml(person, display, 36)}<div style="min-width:0;"><b>${esc(display)}</b><br><span style="color:#71767b;">@${esc(user)} · ${esc(time || 'now')}</span></div></div>`
-        + `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>`
+        + (text ? `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>` : '<div style="height:10px;"></div>')
+        + (xph?.src ? `<img src="${esc(xph.src)}" alt="" style="display:block;width:100%;max-height:520px;object-fit:cover;border-radius:16px;border:1px solid #2f3336;margin:0 0 10px;background:#16181c;">` : '')
         + `<div style="display:flex;justify-content:space-between;font-size:13px;color:#71767b;border-top:1px solid #2f3336;padding-top:8px;flex-wrap:wrap;gap:6px;">`
         + stat('reply', st.replies) + stat('repost', st.reposts) + stat('like', st.likes) + stat('views', st.views) + `<span style="display:inline-flex;gap:12px;">${stat('save', st.saves)}${SVG(ICON.share, 17)}</span>`
         + '</div></div>';
@@ -280,6 +303,7 @@ function renderX(nameRaw, time, text, statsText, seed) {
 function renderPost(nameRaw, id, caption, statsText) {
     const person = findPerson(nameRaw);
     const ph = id ? photoById(id)?.photo : null;
+    if (ph && isPhotoDesc(caption, ph)) caption = '';
     const user = person?.ig?.user || slug(nameRaw);
     const st = fillStats(parseStats(statsText), person?.ig?.followers || '300', id || caption, 'ig');
     const img = ph?.src
@@ -289,7 +313,7 @@ function renderPost(nameRaw, id, caption, statsText) {
         + `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:14px;font-weight:600;">${pfpHtml(person, nameRaw, 32)}${esc(user)}</div>`
         + img
         + `<div style="display:flex;gap:14px;align-items:center;padding:10px 12px 4px;">${SVG(ICON.like, 24)}${SVG(ICON.comment, 24)}${SVG(ICON.send, 24)}<span style="margin-left:auto;">${SVG(ICON.save, 24)}</span></div>`
-        + `<div style="padding:0 12px 12px;font-size:14px;line-height:19px;"><b>${fmt(st.likes)} likes</b><br><b>${esc(user)}</b> ${esc(caption)}`
+        + `<div style="padding:0 12px 12px;font-size:14px;line-height:19px;"><b>${fmt(st.likes)} likes</b>${caption ? `<br><b>${esc(user)}</b> ${esc(caption)}` : ''}`
         + (st.replies ? `<br><span style="color:#a8a8a8;">View all ${fmt(st.replies)} comments</span>` : '')
         + '</div></div>';
 }
@@ -297,6 +321,7 @@ function renderPost(nameRaw, id, caption, statsText) {
 function renderStory(nameRaw, id, text) {
     const person = findPerson(nameRaw);
     const ph = id ? photoById(id)?.photo : null;
+    if (ph && isPhotoDesc(text, ph)) text = '';
     const user = person?.ig?.user || slug(nameRaw);
     const bg = ph?.src ? `url(&quot;${esc(ph.src)}&quot;) center/cover no-repeat,#111` : '#111';
     return `<div style="position:relative;width:240px;max-width:100%;aspect-ratio:9/16;border-radius:14px;margin:8px 0;overflow:hidden;background:${bg};color:#fff;${FONT}">`
@@ -367,8 +392,10 @@ const BUTTONS = {
 function profileFeed(person) {
     const { posts } = chatPosts();
     const mine = [...new Set(posts.filter(p => findPerson(p.name) === person).map(p => p.id))].reverse().map(id => photoById(id)?.photo).filter(Boolean);
-    const base = person.photos.filter(p => p.posted && p.src);
-    return { feed: [...mine, ...base], added: mine.length };
+    const base = person.photos.filter(p => photoUse(p) === 'profile' && p.src);
+    const seen = new Set(); const feed = [];
+    for (const ph of [...mine, ...base]) { if (seen.has(ph.id) || seen.has(ph.src)) continue; seen.add(ph.id); seen.add(ph.src); feed.push(ph); }
+    return { feed, added: Math.min(mine.length, feed.length) };
 }
 
 function renderProfile(nameRaw) {
@@ -400,7 +427,7 @@ function fillMounts(root = document) {
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
         try {
-            if (type === 'x') html = renderX(a[0], a[1], a[2], a[3], `${mesId}|${a[0]}|${a[2]}`);
+            if (type === 'x') { const [n, id] = a[0].split('#'); html = renderX(n, a[1], a[2], a[3], `${mesId}|${a[0]}|${a[2]}`, id); }
             if (type === 'post') { const [n, id] = a[0].split('#'); html = renderPost(n, id || existingPostId(n, a[1]), a[1], a[2]); }
             if (type === 'story') { const [n, id] = a[0].split('#'); html = renderStory(n, id, a[1]); }
             if (type === 'ig') html = renderProfile(a[0]);
@@ -514,17 +541,25 @@ function buildInstructions() {
         if (ig.bio) profiles += ` Bio: ${String(ig.bio).split('\n').join(' / ')}.`;
         if ((ig.highlights || []).length) profiles += ` Highlights: ${ig.highlights.join(', ')}.`;
         if (ig.note) profiles += ` ${ig.note}`;
-        const made = [...new Map(chatPosts().posts.filter(x => findPerson(x.name) === p).map(x => [x.id, x])).values()];
-        if (made.length) profiles += ' Posted during the story: ' + made.map(x => `"${normCaption(x.rest)}"`).join(', ') + '. To show one of these again, repeat its exact caption in the [[post:...]] tag.';
         if (feed.length) profiles += ' Grid, newest first:\n' + feed.slice(0, 9).map((x, i) => `${i + 1}. ${x.desc || 'Photo.'}`).join('\n');
         profiles += '\n\n';
     }
+    // what has already been posted in this chat, with what each photo shows
+    const { posts, stories, xs } = chatPosts();
+    const seenIds = new Set(); const done = [];
+    const addDone = (list, kind) => list.forEach(x => {
+        if (seenIds.has(kind + x.id)) return; seenIds.add(kind + x.id);
+        const ph = photoById(x.id)?.photo; const who = findPerson(x.name)?.name || x.name;
+        const cap = ph && isPhotoDesc(x.rest, ph) ? '' : normCaption(x.rest);
+        done.push(`- ${who}'s ${kind}${cap ? ` "${cap}"` : ''}: the photo shows ${ph?.desc || 'a photo'}`);
+    });
+    addDone(posts, 'Instagram post'); addDone(stories, 'story'); addDone(xs, 'X post');
     const next = [];
     for (const p of people) {
         const post = pending.post[slug(p.name)] && photoById(pending.post[slug(p.name)])?.photo;
         const story = pending.story[slug(p.name)] && photoById(pending.story[slug(p.name)])?.photo;
-        if (post) next.push(`- If ${p.name} posts on Instagram, the photo shows: ${post.desc || 'a new photo'}`);
-        if (story && story !== post) next.push(`- If ${p.name} posts a story, the photo shows: ${story.desc || 'a new photo'}`);
+        if (post) next.push(`- ${p.name}'s next NEW Instagram post: ${post.desc || 'a new photo'}`);
+        if (story) next.push(`- ${p.name}'s next NEW story: ${story.desc || 'a new photo'}`);
     }
     return `<phone_ui>
 Whenever a character reads, sends or shows something on a phone or computer, show it with the matching tag below, placed where it happens in the narration. Never write HTML for any of these. Never mention the tags in the narration. Do not write posts or messages for {{user}}'s character unless {{user}} already provided them. Text inside posts and messages follows the writing style of whoever wrote it.
@@ -548,9 +583,9 @@ Stats are optional; leave them out unless the numbers matter to the story.
 
 INSTAGRAM PHOTO POST (one line): [[post:Name|caption|stats]]
 Example: [[post:Julia|soho never sleeps|212 likes, 9 comments]]
-The app attaches the photo itself; never describe a different photo than the one listed below.
-
 INSTAGRAM STORY (one line): [[story:Name|text on the story]]
+The app attaches the photo itself. The caption or story text is what the person typed when posting: short, in their own voice, usually not describing the picture. Never copy a photo description into a caption or story text; leave the story text empty if they would not write anything.
+To show an existing post again (someone opens it, scrolls past it), repeat its tag with the same caption; the app keeps the same photo.
 
 PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 [[lock:Phone owner|07:52|Monday, 25 November]]
@@ -565,7 +600,7 @@ INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the pro
 Accounts (each person uses different handles on Instagram and X; never swap them):
 ${lines.join('\n')}
 
-${profiles}${next.length ? `Next photos (one Instagram post per person per response at most):\n${next.join('\n')}\n` : ''}</phone_ui>`;
+${profiles}${done.length ? `Already posted in this chat (when anyone looks at these, describe exactly these photos):\n${done.join('\n')}\n\n` : ''}${next.length ? `Photos for NEW posts only (use one only if that person makes a new post or story in this response; never use these to describe posts already made above):\n${next.join('\n')}\n` : ''}</phone_ui>`;
 }
 
 const REMINDER = `<phone_reminder>
@@ -690,7 +725,7 @@ function renderBody(person) {
   <label class="checkbox_label"><input type="checkbox" class="pui-x-on"> <b>X / Twitter</b></label>
   <div class="pui-x"></div>
   <b>Fotos</b>
-  <div class="pui-small">Marque "no perfil" nas fotos que já estavam postadas antes da história (aparecem no grid). As outras ficam guardadas: o bot sorteia uma quando a pessoa posta e nunca repete no mesmo chat.</div>
+  <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. Uma foto nunca sai duas vezes no mesmo chat.</div>
   <div class="pui-photos"></div>
   <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
 </div>`);
@@ -735,7 +770,7 @@ function renderBody(person) {
   <div class="pui-thumb" title="Trocar imagem"></div>
   <div class="pui-photo-main">
     <textarea class="text_pole" rows="2" placeholder="Descreva a foto pro bot (em inglês)"></textarea>
-    <label class="checkbox_label pui-small"><input type="checkbox"> no perfil</label>
+    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option></select>
   </div>
   <div class="pui-photo-btns">
     <div class="menu_button fa-solid fa-arrow-up" title="Subir"></div>
@@ -748,7 +783,7 @@ function renderBody(person) {
             if (path) { ph.src = path; renderPeople(); changed(); }
         });
         row.find('textarea').val(ph.desc || '').on('input', function () { ph.desc = this.value; changed(); });
-        row.find('input[type=checkbox]').prop('checked', !!ph.posted).on('change', function () { ph.posted = this.checked; changed(); });
+        row.find('.pui-use').val(photoUse(ph)).on('change', function () { ph.use = this.value; delete ph.posted; changed(); });
         row.find('.fa-arrow-up').on('click', () => { if (!i) return; [person.photos[i - 1], person.photos[i]] = [person.photos[i], person.photos[i - 1]]; renderPeople(); changed(); });
         row.find('.fa-trash').on('click', () => { person.photos.splice(i, 1); renderPeople(); changed(); });
         photos.append(row);
@@ -759,7 +794,7 @@ function renderBody(person) {
         toastr.info(`Subindo ${files.length} foto(s)...`);
         for (const f of files) {
             const path = await uploadFile(f, 1080);
-            if (path) person.photos.push({ id: newId(), src: path, desc: '', posted: false });
+            if (path) person.photos.push({ id: newId(), src: path, desc: '', use: 'any' });
         }
         renderPeople(); changed();
     });
@@ -844,6 +879,120 @@ function bindSettings() {
     renderPeople();
 }
 
+
+/* ======================================================================
+   Composer: 📱 button next to the chat box -> pick type, person, photo, caption
+   ====================================================================== */
+
+function insertAtCursor(text) {
+    const ta = document.getElementById('send_textarea');
+    if (!ta) return;
+    const start = ta.selectionStart ?? ta.value.length; const end = ta.selectionEnd ?? ta.value.length;
+    const before = ta.value.slice(0, start); const after = ta.value.slice(end);
+    const pre = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+    const post = after && !after.startsWith('\n') ? '\n\n' : '';
+    ta.value = before + pre + text + post + after;
+    const pos = (before + pre + text).length;
+    ta.focus(); ta.setSelectionRange(pos, pos);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function cleanField(v) { return String(v ?? '').replace(/[|\]\[]/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+function openComposer() {
+    const people = S().people.filter(p => p.name);
+    if (!people.length) { toastr.warning('Adicione pessoas no painel 📱 Phone UI primeiro'); return; }
+    const ctx = getContext();
+    const me = findPerson(ctx.name1) || people[0];
+    const state = { type: 'post', person: me, photo: 'random' };
+    $('#pui_composer').remove();
+    const box = $(`
+<div id="pui_composer" class="pui-modal-bg">
+  <div class="pui-modal">
+    <div class="pui-row" style="justify-content:space-between;"><b>📱 Postar</b><div class="menu_button fa-solid fa-xmark pui-close"></div></div>
+    <div class="pui-tabs">
+      <div class="menu_button" data-t="post">Post insta</div>
+      <div class="menu_button" data-t="story">Story</div>
+      <div class="menu_button" data-t="x">Post no X</div>
+    </div>
+    <label class="pui-small">Quem posta</label>
+    <select class="text_pole pui-who"></select>
+    <label class="pui-small pui-photo-label">Foto</label>
+    <div class="pui-pick"></div>
+    <label class="pui-small pui-cap-label">Legenda</label>
+    <textarea class="text_pole pui-cap" rows="2"></textarea>
+    <div class="pui-grid3 pui-stats">
+      <input class="text_pole pui-likes" placeholder="curtidas">
+      <input class="text_pole pui-comments" placeholder="comentários">
+      <input class="text_pole pui-more" placeholder="reposts">
+    </div>
+    <div class="pui-small pui-hint">Números em branco: a extensão inventa.</div>
+    <div class="menu_button pui-insert" style="margin-top:8px;"><i class="fa-solid fa-paper-plane"></i> Colocar na mensagem</div>
+  </div>
+</div>`);
+    people.forEach((p, i) => box.find('.pui-who').append(`<option value="${i}">${esc(p.name)}</option>`));
+    box.find('.pui-who').val(String(people.indexOf(me)));
+
+    const render = () => {
+        box.find('.pui-tabs .menu_button').removeClass('pui-active').filter(`[data-t="${state.type}"]`).addClass('pui-active');
+        const t = state.type;
+        box.find('.pui-cap-label').text(t === 'story' ? 'Texto por cima (opcional)' : t === 'x' ? 'Texto do post' : 'Legenda');
+        box.find('.pui-more').attr('placeholder', t === 'x' ? 'reposts' : t === 'post' ? '' : '').toggle(t === 'x');
+        box.find('.pui-stats, .pui-hint').toggle(t !== 'story');
+        box.find('.pui-comments').attr('placeholder', t === 'x' ? 'respostas' : 'comentários');
+        const kind = t === 'story' ? 'story' : 'post';
+        const free = availablePhotos(state.person, kind);
+        const pick = box.find('.pui-pick').empty();
+        const opts = [];
+        if (t === 'x') opts.push(['none', 'Sem foto']);
+        if (free.length) opts.push(['random', 'Sorteada']);
+        if (!free.some(f => f.id === state.photo) && !opts.some(o => o[0] === state.photo)) state.photo = opts[0]?.[0] || 'none';
+        for (const [v, label] of opts) pick.append($(`<div class="pui-opt" data-v="${v}">${label}</div>`));
+        for (const f of free) pick.append($(`<div class="pui-opt pui-opt-img" data-v="${f.id}" title="${esc(f.desc)}"></div>`).css('background-image', `url("${f.src}")`));
+        if (!opts.length && !free.length) pick.append(`<div class="pui-small">${esc(state.person.name)} não tem fotos livres pra ${t === 'story' ? 'stories' : 'posts'}. Adicione no painel.</div>`);
+        pick.find('.pui-opt').removeClass('pui-active').filter(`[data-v="${state.photo}"]`).addClass('pui-active');
+        pick.find('.pui-opt').on('click', function () { state.photo = this.dataset.v; render(); });
+        const chosen = free.find(f => f.id === state.photo);
+        box.find('.pui-photo-label').text(chosen?.desc ? `Foto: ${chosen.desc}` : 'Foto');
+    };
+    const defPhoto = () => (state.type === 'x' ? 'none' : 'random');
+    box.find('.pui-tabs .menu_button').on('click', function () { state.type = this.dataset.t; state.photo = defPhoto(); render(); });
+    box.find('.pui-who').on('change', function () { state.person = people[Number(this.value)]; state.photo = defPhoto(); render(); });
+    box.find('.pui-close').on('click', () => box.remove());
+    box.on('click', e => { if (e.target === box[0]) box.remove(); });
+    box.find('.pui-insert').on('click', () => {
+        const t = state.type; const p = state.person;
+        const kind = t === 'story' ? 'story' : 'post';
+        let id = state.photo;
+        if (id === 'random') { const free = availablePhotos(p, kind); id = free.length ? free[Math.floor(Math.random() * free.length)].id : ''; }
+        if (id === 'none') id = '';
+        const cap = cleanField(box.find('.pui-cap').val());
+        const likes = cleanField(box.find('.pui-likes').val()); const com = cleanField(box.find('.pui-comments').val()); const more = cleanField(box.find('.pui-more').val());
+        const name = p.name + (id ? '#' + id : '');
+        let tag;
+        if (t === 'story') tag = `[[story:${name}${cap ? '|' + cap : ''}]]`;
+        else if (t === 'post') {
+            const st = [likes && `${likes} likes`, com && `${com} comments`].filter(Boolean).join(', ');
+            tag = `[[post:${name}|${cap}${st ? '|' + st : ''}]]`;
+        } else {
+            if (!cap && !id) { toastr.warning('Escreva o texto ou escolha uma foto'); return; }
+            const st = [likes && `${likes} likes`, more && `${more} reposts`, com && `${com} replies`].filter(Boolean).join(', ');
+            tag = `[[x:${name}|now|${cap || ' '}${st ? '|' + st : ''}]]`;
+        }
+        insertAtCursor(tag);
+        box.remove();
+    });
+    $('body').append(box);
+    render();
+}
+
+function initComposer() {
+    if (document.getElementById('pui_compose_btn')) return;
+    const btn = $('<div id="pui_compose_btn" class="fa-solid fa-mobile-screen-button interactable" title="Postar (Phone UI)" tabindex="0"></div>');
+    btn.on('click', openComposer);
+    $('#leftSendForm').append(btn);
+}
+
 /* ======================================================================
    Init
    ====================================================================== */
@@ -854,6 +1003,7 @@ jQuery(async () => {
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) if (s[k] === undefined) s[k] = structuredClone(v);
     if (!s.people.length) s.people = structuredClone(DEFAULT_PEOPLE);
     s.people = s.people.map(migratePerson);
+    for (const p of s.people) for (const ph of p.photos || []) { if (!ph.use) ph.use = ph.posted ? 'profile' : 'any'; delete ph.posted; }
     s.version = VERSION;
 
     $('#extensions_settings2').append(settingsHtml());
@@ -870,6 +1020,8 @@ jQuery(async () => {
     for (const ev of [event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED, event_types.MESSAGE_RECEIVED, event_types.MESSAGE_EDITED]) {
         eventSource.on(ev, () => setTimeout(() => { syncPrompt(); refreshMounts(); }, 200));
     }
+
+    initComposer();
 
     const chatEl = document.getElementById('chat');
     if (chatEl) new MutationObserver(() => fillMounts()).observe(chatEl, { childList: true, subtree: true });

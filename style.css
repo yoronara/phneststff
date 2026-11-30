@@ -18,3 +18,17 @@
 .mes_text div[style*="background:#000"] q * { color: inherit !important; font-style: inherit !important; font-weight: inherit !important; }
 
 #phone_ui_settings .pui-wall { width: 40px; height: 72px; border-radius: 8px; background: #222 center/cover no-repeat; cursor: pointer; flex-shrink: 0; border: 2px dashed var(--SmartThemeBorderColor); }
+
+/* composer */
+#pui_compose_btn { display: flex; align-items: center; justify-content: center; font-size: 1.15em; opacity: 0.8; cursor: pointer; padding: 0 4px; }
+#pui_compose_btn:hover { opacity: 1; }
+.pui-modal-bg { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.pui-modal { width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto; background: var(--SmartThemeBlurTintColor, #1e1b1b); backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px)); border: 1px solid var(--SmartThemeBorderColor); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; color: var(--SmartThemeBodyColor); }
+.pui-modal .pui-row { display: flex; align-items: center; gap: 8px; }
+.pui-modal .pui-small { font-size: 0.85em; opacity: 0.85; }
+.pui-modal .pui-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.pui-tabs { display: flex; gap: 4px; }
+.pui-tabs .menu_button { flex: 1; text-align: center; }
+.pui-modal .pui-active { outline: 2px solid #de7670; }
+.pui-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.pui-opt { aspect-ratio: 1/1; border-radius: 8px; background: #222 center/cover no-repeat; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.8em; cursor: pointer; border: 1px solid var(--SmartThemeBorderColor); }
