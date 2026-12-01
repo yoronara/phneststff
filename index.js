@@ -113,14 +113,9 @@ function fmt(n) {
     return n.toLocaleString('en-US');
 }
 
-// your own characters (marked "minha OC") only take part when you are using that persona in SillyTavern
-function isCurrentPersona(p) {
-    const n1 = slug(getContext().name1 || '');
-    if (!n1) return false;
-    return slug(p.name) === n1 || (p.aliases || []).some(a => !String(a).includes('{{') && slug(a) === n1);
-}
+// people switched off in the panel are ignored everywhere (instructions, pictures, names in tags)
 function activePeople() {
-    return S().people.filter(p => p.name && (!p.mine || isCurrentPersona(p)));
+    return S().people.filter(p => p.name && !p.off);
 }
 
 function findPerson(name) {
@@ -128,10 +123,11 @@ function findPerson(name) {
     if (!name.trim().startsWith('@')) name = name.replace(/\s*@.*$/, '');
     const s = slug(name);
     if (!s) return null;
-    if (s === 'user' && /\{\{user\}\}/i.test(name)) { const me = S().people.find(p => p.mine && isCurrentPersona(p)); if (me) return me; }
-    return S().people.find(p => slug(p.name) === s || (p.aliases || []).some(a => !String(a).includes('{{') && slug(a) === s))
-        || S().people.find(p => p.ig?.enabled && slug(p.ig.user) === s)
-        || S().people.find(p => p.x?.enabled && slug(p.x.user) === s)
+    const ppl = activePeople();
+    if (s === 'user' && /\{\{user\}\}/i.test(name)) { const n1 = slug(getContext().name1 || ''); const me = ppl.find(p => slug(p.name) === n1); if (me) return me; }
+    return ppl.find(p => slug(p.name) === s || (p.aliases || []).some(a => !String(a).includes('{{') && slug(a) === s))
+        || ppl.find(p => p.ig?.enabled && slug(p.ig.user) === s)
+        || ppl.find(p => p.x?.enabled && slug(p.x.user) === s)
         || null;
 }
 
@@ -250,7 +246,7 @@ const pending = { post: {}, story: {} };
 
 function pickPending() {
     pending.post = {}; pending.story = {};
-    for (const p of S().people) {
+    for (const p of activePeople()) {
         const k = slug(p.name);
         const fp = availablePhotos(p, 'post');
         if (fp.length) pending.post[k] = fp[Math.floor(Math.random() * fp.length)].id;
@@ -423,7 +419,7 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
             // "@Sarah hey" / "@sarah - hey": a known name right after the @
             const rest = line.replace(/^[@＠]\s*/, '');
             const names = [];
-            for (const p of S().people) for (const n of [p.name, ...(p.aliases || []), p.ig?.user, p.x?.user]) if (n && !n.includes('{{')) names.push([n, p.name]);
+            for (const p of activePeople()) for (const n of [p.name, ...(p.aliases || []), p.ig?.user, p.x?.user]) if (n && !n.includes('{{')) names.push([n, p.name]);
             for (const n of sides) if (n) names.push([n, n]);
             names.sort((x, y) => y[0].length - x[0].length);
             const hit = names.find(([n]) => rest.toLowerCase().startsWith(n.toLowerCase()) && !/[a-z0-9]/i.test(rest.charAt(n.length) || ' '));
@@ -1043,7 +1039,7 @@ function syncCss() {
     let style = document.getElementById('phone-ui-pfp-style');
     if (!style) { style = document.createElement('style'); style.id = 'phone-ui-pfp-style'; document.head.appendChild(style); }
     const rules = [];
-    for (const p of S().people) {
+    for (const p of activePeople()) {
         if (!p.pfp) continue;
         const handles = [p.ig?.enabled && p.ig.user, p.x?.enabled && p.x.user].filter(Boolean);
         for (const n of [p.name, ...(p.aliases || []), ...handles].filter(n => n && !n.includes('{{'))) rules.push([n, p.pfp]);
@@ -1232,7 +1228,7 @@ function renderPeople() {
     <div class="pui-fields">
       <input class="text_pole pui-name" placeholder="Nome (ex: Julia)">
       <input class="text_pole pui-aliases" placeholder="Outros nomes, separados por vírgula">
-      <label class="pui-small pui-mine-row"><input type="checkbox" class="pui-mine"> Minha OC (só entra no chat quando estou usando essa persona)</label>
+      <label class="pui-small pui-mine-row"><input type="checkbox" class="pui-on"> Ativa (desmarque pra tirar da história sem apagar)</label>
     </div>
     <div class="menu_button fa-solid fa-chevron-down pui-open" title="Abrir"></div>
     <div class="menu_button fa-solid fa-trash pui-del" title="Remover"></div>
@@ -1246,7 +1242,8 @@ function renderPeople() {
         });
         card.find('.pui-name').val(person.name).on('input', function () { person.name = this.value; changed(); });
         card.find('.pui-aliases').val((person.aliases || []).join(', ')).on('input', function () { person.aliases = this.value.split(',').map(x => x.trim()).filter(Boolean); changed(); });
-        card.find('.pui-mine').prop('checked', !!person.mine).on('change', function () { person.mine = this.checked; changed(); });
+        card.find('.pui-on').prop('checked', !person.off).on('change', function () { person.off = !this.checked; card.toggleClass('pui-person-off', !!person.off); changed(); });
+        card.toggleClass('pui-person-off', !!person.off);
         card.find('.pui-del').on('click', () => { if (!confirm(`Remover ${person.name || 'essa pessoa'}?`)) return; S().people.splice(idx, 1); renderPeople(); changed(); });
         const body = card.find('.pui-body');
         const open = openCards.has(idx);

@@ -56,3 +56,4 @@
 
 #phone_ui_settings .pui-mine-row { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; }
 #phone_ui_settings .pui-mine-row input { margin: 0; }
+#phone_ui_settings .pui-person-off { opacity: 0.5; }
