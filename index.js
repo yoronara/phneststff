@@ -225,6 +225,35 @@ function isPhotoDesc(text, photo) {
     return common / wa.size >= 0.7;
 }
 
+// "photo: description" field the bot adds when no gallery photo fits
+function splitPhoto(str) {
+    const parts = String(str ?? '').split('|');
+    let desc = '';
+    const rest = parts.filter(p => {
+        const m = p.match(/^\s*(?:photo|foto|pic|picture|image|imagem|📷)\s*:\s*(.+?)\s*$/i);
+        if (m && !desc) { desc = m[1]; return false; }
+        return true;
+    });
+    return { rest: rest.join('|'), parts: rest, desc };
+}
+function photoWords(t) { return new Set(String(t || '').toLowerCase().split(/[^a-z0-9à-ú]+/).filter(w => w.length > 2 && !['the', 'and', 'with', 'her', 'his', 'com', 'uma', 'por'].includes(w))); }
+// a gallery photo close enough to what the bot described
+function matchPhoto(person, desc, kind) {
+    const want = photoWords(desc);
+    if (!person || want.size < 2) return null;
+    let best = null; let bestScore = 0;
+    for (const ph of availablePhotos(person, kind)) {
+        const have = photoWords(ph.desc);
+        let common = 0; want.forEach(w => { if (have.has(w)) common++; });
+        const score = common / want.size;
+        if (score > bestScore) { bestScore = score; best = ph; }
+    }
+    return bestScore >= 0.45 ? best : null;
+}
+function photoLine(desc) {
+    return desc ? `<div style="color:#8e8e93;font-size:12px;line-height:16px;display:flex;gap:5px;align-items:flex-start;margin-top:5px;">${SVG(ICON.camapp, 13)}<span>${esc(desc)}</span></div>` : '';
+}
+
 function normCaption(c) { return String(c ?? '').split('|')[0].trim().toLowerCase().replace(/\s+/g, ' '); }
 function existingPostId(nameRaw, rest) {
     const person = findPerson(nameRaw);
@@ -271,14 +300,22 @@ function assignIds(text) {
     let changed = false;
     text = text.replace(POST_RE, (all, name, id, rest) => {
         if (id) return all;
-        const nid = existingPostId(name, rest) || pick('post', name);
+        const desc = splitPhoto(rest).desc;
+        const m = desc ? matchPhoto(findPerson(name), desc, 'post') : null;
+        if (desc && !m) return all;
+        if (m) takenNow.post.add(m.id);
+        const nid = existingPostId(name, rest) || m?.id || pick('post', name);
         if (!nid) return all;
         changed = true;
         return `[[post:${name}#${nid}|${rest}]]`;
     });
     text = text.replace(STORY_RE, (all, name, id, rest) => {
         if (id) return all;
-        const nid = pick('story', name);
+        const desc = splitPhoto(rest).desc;
+        const m = desc ? matchPhoto(findPerson(name), desc, 'story') : null;
+        if (desc && !m) return all;
+        if (m) takenNow.story.add(m.id);
+        const nid = m?.id || pick('story', name);
         if (!nid) return all;
         changed = true;
         return `[[story:${name}#${nid}${rest !== undefined ? '|' + rest : ''}]]`;
@@ -713,6 +750,8 @@ function photoById(id) {
 }
 
 function renderX(nameRaw, time, text, statsText, seed, photoId) {
+    const sp = splitPhoto([text, statsText].filter(x => x !== undefined).join('|'));
+    [text, statsText] = [sp.parts[0], sp.parts.slice(1).join('|')];
     const person = findPerson(nameRaw);
     const xph = photoId ? photoById(photoId)?.photo : null;
     if (xph && isPhotoDesc(text, xph)) text = '';
@@ -725,40 +764,47 @@ function renderX(nameRaw, time, text, statsText, seed, photoId) {
     return `<div style="max-width:560px;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:16px;padding:12px 16px;margin:8px auto;${FONT}">`
         + `<div style="display:flex;gap:10px;align-items:center;font-size:15px;line-height:20px;">${pfpHtml(person, display, 36)}<div style="min-width:0;"><b>${esc(display)}</b><br><span style="color:#71767b;">@${esc(user)} · ${esc(time || 'now')}</span></div></div>`
         + (text ? `<div style="font-size:15px;line-height:21px;margin:10px 0;white-space:pre-wrap;">${esc(text)}</div>` : '<div style="height:10px;"></div>')
-        + (xph?.src ? `<img src="${esc(xph.src)}" alt="" style="display:block;width:100%;max-height:520px;object-fit:cover;border-radius:16px;border:1px solid #2f3336;margin:0 0 10px;background:#16181c;">` : '')
+        + (xph?.src ? `<img src="${esc(xph.src)}" alt="" style="display:block;width:100%;max-height:520px;object-fit:cover;border-radius:16px;border:1px solid #2f3336;margin:0 0 10px;background:#16181c;">` : (sp.desc ? `<div style="margin:-4px 0 10px;">${photoLine(sp.desc)}</div>` : ''))
         + `<div style="display:flex;justify-content:space-between;font-size:13px;color:#71767b;border-top:1px solid #2f3336;padding-top:8px;flex-wrap:wrap;gap:6px;">`
         + stat('reply', st.replies) + stat('repost', st.reposts) + stat('like', st.likes) + stat('views', st.views) + `<span style="display:inline-flex;gap:12px;">${stat('save', st.saves)}${SVG(ICON.share, 17)}</span>`
         + '</div></div>';
 }
 
 function renderPost(nameRaw, id, caption, statsText) {
+    const sp = splitPhoto([caption, statsText].filter(x => x !== undefined).join('|'));
+    [caption, statsText] = [sp.parts[0], sp.parts.slice(1).join('|')];
     const person = findPerson(nameRaw);
     const ph = id ? photoById(id)?.photo : null;
     if (ph && isPhotoDesc(caption, ph)) caption = '';
+    if (!ph && sp.desc && isPhotoDesc(caption, { desc: sp.desc })) caption = '';
     const user = person?.ig?.user || slug(nameRaw);
     const st = fillStats(parseStats(statsText), person?.ig?.followers || '300', id || caption, 'ig');
     const img = ph?.src
         ? `<img src="${esc(ph.src)}" alt="" style="display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#1a1a1a;">`
-        : `<div style="width:100%;aspect-ratio:4/5;background:#1a1a1a;display:flex;align-items:center;justify-content:center;color:#8e8e8e;">${SVG(ICON.camapp, 40)}</div>`;
+        : '';
     return `<div style="max-width:420px;background:#000;color:#f5f5f5;border:1px solid #262626;border-radius:12px;margin:8px auto;${FONT}overflow:hidden;">`
         + `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:14px;font-weight:600;">${pfpHtml(person, nameRaw, 32)}${esc(user)}</div>`
         + img
         + `<div style="display:flex;gap:14px;align-items:center;padding:10px 12px 4px;">${SVG(ICON.like, 24)}${SVG(ICON.comment, 24)}${SVG(ICON.send, 24)}<span style="margin-left:auto;">${SVG(ICON.save, 24)}</span></div>`
-        + `<div style="padding:0 12px 12px;font-size:14px;line-height:19px;"><b>${fmt(st.likes)} likes</b>${caption ? `<br><b>${esc(user)}</b> ${esc(caption)}` : ''}`
+        + `<div style="padding:0 12px 12px;font-size:14px;line-height:19px;"><b>${fmt(st.likes)} likes</b>${caption ? `<br><b>${esc(user)}</b> ${esc(caption)}` : ''}${ph?.src ? '' : photoLine(sp.desc)}`
         + (st.replies ? `<br><span style="color:#a8a8a8;">View all ${fmt(st.replies)} comments</span>` : '')
         + '</div></div>';
 }
 
 function renderStory(nameRaw, id, text) {
+    const sp = splitPhoto(text);
+    text = sp.parts.join(' ');
     const person = findPerson(nameRaw);
     const ph = id ? photoById(id)?.photo : null;
     if (ph && isPhotoDesc(text, ph)) text = '';
+    if (!ph && sp.desc && isPhotoDesc(text, { desc: sp.desc })) text = '';
     const user = person?.ig?.user || slug(nameRaw);
     const bg = ph?.src ? `url(&quot;${esc(ph.src)}&quot;) center/cover no-repeat,#111` : '#111';
     return `<div style="position:relative;width:240px;max-width:100%;aspect-ratio:9/16;border-radius:14px;margin:8px auto;overflow:hidden;background:${bg};color:#fff;${FONT}">`
         + '<div style="position:absolute;left:8px;right:8px;top:8px;height:2px;border-radius:2px;background:rgba(255,255,255,.9);"></div>'
         + `<div style="position:absolute;left:10px;top:16px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.7);">${pfpHtml(person, nameRaw, 28)}${esc(user)}</div>`
         + (text ? `<div style="position:absolute;left:12px;right:12px;bottom:24%;text-align:center;font-size:15px;line-height:20px;font-weight:600;"><span style="background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone;">${esc(text)}</span></div>` : '')
+        + (!ph?.src && sp.desc ? `<div style="position:absolute;left:12px;right:12px;bottom:12px;">${photoLine(sp.desc)}</div>` : '')
         + '</div>';
 }
 
@@ -1159,6 +1205,7 @@ Example: [[post:Julia|soho never sleeps|212 likes, 9 comments]]
 INSTAGRAM STORY (one line): [[story:Name|text on the story]]
 The app attaches the photo itself. The caption or story text is what the person typed when posting: short, in their own voice, usually not describing the picture. Never copy a photo description into a caption or story text; leave the story text empty if they would not write anything.
 To show an existing post again (someone opens it, scrolls past it), repeat its tag with the same caption; the app keeps the same photo.
+If no photo listed below for that person fits what they would post right now (or none is listed), describe the picture in a last field starting with photo: — [[post:Julia|soho never sleeps|photo: blurry selfie at the bar, red neon behind her]], [[story:Jin|lol|photo: her feet on the dashboard, rain on the windscreen]], [[x:Jin|2m|the ceiling fan is judging me|photo: ceiling fan, blue phone light]]. Keep it to one short line of what is visible.
 
 PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 [[lock:Phone owner|07:52|Monday, 25 November]]
