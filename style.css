@@ -29,8 +29,8 @@
 .pui-modal .pui-row { display: flex; align-items: center; gap: 8px; }
 .pui-modal .pui-small { font-size: 0.85em; opacity: 0.85; }
 .pui-modal .pui-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
-.pui-tabs { display: flex; gap: 4px; }
-.pui-tabs .menu_button { flex: 1; text-align: center; }
+.pui-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.pui-tabs .menu_button { flex: 1 1 28%; text-align: center; }
 .pui-modal .pui-active { outline: 2px solid #de7670; }
 .pui-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .pui-opt { aspect-ratio: 1/1; border-radius: 8px; background: #222 center/cover no-repeat; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.8em; cursor: pointer; border: 1px solid var(--SmartThemeBorderColor); }

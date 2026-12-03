@@ -451,7 +451,8 @@ function resolveSms(headerInner, body, msg, forceRight) {
             .find(n => n && !names.some(x => same(x, n)));
         if (other) names.push(personOf(other)?.name || other);
     }
-    const right = forceRight || sides.find(sd => sd && names.some(n => same(n, sd)))
+    // the screen is the phone of whoever's scene it is: the bot's character in the bot's messages, yours in yours
+    const right = forceRight || [author, ...sides].find(sd => sd && names.some(n => same(n, sd)))
         || (items.length ? items[items.length - 1].name : names[0]) || sides[0];
     const contact = names.find(n => !same(n, right)) || h.contact || '';
     const owner = personOf(right);
@@ -478,6 +479,37 @@ function normalizeSms(text, msg) {
         const head = two ? `[[sms ${r.time || 'Today'}]]` : `[[sms:${receiver}|${r.time || 'Today'}]]`;
         return `${head}\n` + r.msgs.map(x => x.sys ? `[[${x.on ? '' : 'un'}block:${x.who}|${x.target}]]` : `@${x.name}: ${x.text}`).join('\n') + '\n';
     });
+}
+
+/* ---------- calls ---------- */
+// [[call:Simon|missed|2]] [[call:Simon|incoming]] [[call:Simon|outgoing]] [[call:Simon|ended|4:12]]
+// the phone is the one of whoever wrote that chat message (you, or the bot's character)
+function renderCall(whoRaw, typeRaw, extra, msg) {
+    const ownerName = blockAuthor(msg);
+    const owner = personOf(ownerName);
+    const p = personOf(whoRaw);
+    const who = p?.name || String(whoRaw || '').trim();
+    const title = savedName(owner, who) || who;
+    const t = String(typeRaw || 'missed').toLowerCase();
+    const type = /miss|perd/.test(t) ? 'missed' : /in|receb/.test(t) ? 'incoming' : /out|call|lig|fe/.test(t) ? 'outgoing' : /end|fim|encerr/.test(t) ? 'ended' : 'missed';
+    const phoneIcon = (c, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="${c}"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1L6.6 10.8z"/></svg>`;
+    const btn = (bg, rot, label) => `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:56px;height:56px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;${rot ? 'transform:rotate(135deg);' : ''}">${phoneIcon('#fff', 26)}</div><span style="font-size:12px;color:#f2f2f7;">${label}</span></div>`;
+    if (type === 'missed' || type === 'ended') {
+        const n = parseInt(extra, 10);
+        const line = type === 'missed' ? (n > 1 ? `${n} missed calls` : 'Missed call') : `Call ended${extra ? ' · ' + esc(extra) : ''}`;
+        const col = type === 'missed' ? '#ff453a' : '#f2f2f7';
+        return `<div style="max-width:420px;margin:8px auto;background:rgba(28,28,30,.92);color:#f2f2f7;border-radius:16px;padding:10px 12px;display:flex;align-items:center;gap:10px;${FONT}">`
+            + `${pfpHtml(p, who, 38)}<div style="flex:1;min-width:0;"><div style="font-size:14px;font-weight:600;color:${col};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div>`
+            + `<div style="font-size:13px;color:#8e8e93;display:flex;align-items:center;gap:4px;">${phoneIcon(type === 'missed' ? '#ff453a' : '#8e8e93', 12)}${line}</div></div>`
+            + `<div style="width:30px;height:30px;border-radius:50%;background:#2c2c2e;display:flex;align-items:center;justify-content:center;">${phoneIcon('#30d158', 15)}</div></div>`;
+    }
+    const sub = type === 'incoming' ? 'incoming call…' : 'calling…';
+    const buttons = type === 'incoming'
+        ? `<div style="display:flex;justify-content:space-around;margin-top:22px;">${btn('#ff453a', true, 'Decline')}${btn('#30d158', false, 'Accept')}</div>`
+        : `<div style="display:flex;justify-content:center;margin-top:22px;">${btn('#ff453a', true, 'End')}</div>`;
+    return `<div style="max-width:300px;margin:8px auto;background:linear-gradient(180deg,#3a3a3c,#111);color:#f2f2f7;border-radius:22px;padding:26px 18px 20px;text-align:center;${FONT}">`
+        + `<div style="display:flex;justify-content:center;">${pfpHtml(p, who, 76)}</div>`
+        + `<div style="font-size:24px;margin-top:10px;">${esc(title)}</div><div style="font-size:14px;color:#c7c7cc;margin-top:2px;">${sub}</div>${buttons}</div>`;
 }
 
 /* ---------- blocking ---------- */
@@ -927,7 +959,7 @@ function renderProfile(nameRaw) {
 function fillMounts(root = document) {
     root.querySelectorAll('.mes_text [class*="pui-mount"]').forEach(el => {
         if (el.dataset.puiDone === '1') return;
-        const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match|sms|block)\b/) || [])[1];
+        const type = (el.className.match(/pui-(x|post|story|ig|lock|date|match|sms|block|call)\b/) || [])[1];
         const a = [...el.querySelectorAll('[class*="pui-arg"]')].map(s => (s.textContent || '').trim());
         const mesId = el.closest('.mes')?.getAttribute('mesid') ?? '';
         let html = null;
@@ -942,6 +974,7 @@ function fillMounts(root = document) {
             }
             if (type === 'lock') html = renderLock(a[0], a[1], a[2], a[3]);
             if (type === 'block') html = renderBlock(a[0], a[1], a[2], getContext().chat?.[Number(mesId)]);
+            if (type === 'call') html = renderCall(a[0], a[1], a[2], getContext().chat?.[Number(mesId)]);
             if (type === 'date') html = renderDate(a[0], a[1] || '', a[2] || '', a[3] || '');
             if (type === 'match') html = a[1] ? renderMatch(a[0], a[1]) : renderMatch('', a[0]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
@@ -1011,6 +1044,8 @@ function staticScripts() {
             MOUNT('lock', ARG(1) + ARG(2) + ARG(3) + '<span class="pui-arg" style="display:none;white-space:pre;">$4</span>')),
         script('App de namoro', String.raw`/\[\[\s*(?:date|dating|tinder)\s*:\s*([^|\]]+)(?:\|([^|\]]*))?(?:\|([^|\]]*))?(?:\|([^\]]*))?\]\]/gi`,
             MOUNT('date', ARG(1) + ARG(2) + ARG(3) + ARG(4))),
+        script('Ligação', String.raw`/\[\[\s*call\s*:\s*([^|\]]+?)\s*(?:\|\s*([^|\]]*?)\s*)?(?:\|\s*([^\]]*?)\s*)?\]\]/gi`,
+            MOUNT('call', ARG(1) + ARG(2) + ARG(3))),
         script('Bloqueio', String.raw`/\[\[\s*(un)?block\s*:\s*([^|\]]+?)\s*(?:\|\s*([^\]]+?)\s*)?\]\]/gi`,
             MOUNT('block', ARG(1) + ARG(2) + ARG(3))),
         script('Match', String.raw`/\[\[\s*match\s*:\s*([^|\]]+)(?:\|([^\]]*))?\]\]/gi`,
@@ -1105,7 +1140,7 @@ TEXT MESSAGES:
 @Simon: you up?
 @Jin: yeah
 [[/sms]]
-One line per text, each starting with @ and the real name of whoever sent it, always with the @. Never use >> or ::. The app works out the screen, sides and pictures by itself.
+One line per text, each starting with @ and the real name of whoever sent it, always with the @. Never use >> or ::. The app draws the phone of the character whose scene it is: in your responses that is {{char}}'s phone, so {{char}}'s texts appear as sent and the others as received.
 Only when a single person texts, put who receives it after "sms:", like [[sms:Jin|23:41]] with only @Simon lines.
 
 GROUP CHATS:
@@ -1139,6 +1174,8 @@ If that person's profile says something is not set yet, write the full tag once,
 A match: [[match:Jin|Simon]] (phone owner first, then the person they matched with).
 Use the real character names, never the words Name, Phone owner or Other person.
 
+PHONE CALLS (one line, shown on the phone of the character whose scene it is): [[call:Jin|missed|2]] = 2 missed calls from Jin; [[call:Jin|incoming]] = Jin is calling right now; [[call:Jin|outgoing]] = calling Jin; [[call:Jin|ended|4:12]] = call with Jin ended after 4:12.
+
 BLOCKING (one line): [[block:Jin|Simon]] = Jin blocks Simon's number; [[unblock:Jin|Simon]] = she unblocks him. A blocked person's texts and calls never reach the one who blocked them: on the blocked person's phone their new texts show as Not Delivered, and the other person gets no notification at all.
 
 INSTAGRAM PROFILE: [[ig:Name]] alone on its own line. Only refer to what the profile contains, as described below.
@@ -1150,7 +1187,7 @@ ${profiles}${done.length ? `Already posted in this chat (when anyone looks at th
 }
 
 const REMINDER = `<phone_reminder>
-Phone content in this response must use the tags, never HTML and never plain lines: [[sms time]] / @Sender: message / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]], [[block:Who|Target]]. No blank lines inside message blocks.
+Phone content in this response must use the tags, never HTML and never plain lines: [[sms time]] / @Sender: message / [[/sms]], [[grupo:...]] / @Name: / [[/grupo]], [[x:Name|time|text|stats]], [[post:Name|caption|stats]], [[story:Name|text]], [[ig:Name]], [[lock:Owner|time|date]] ... [[/lock]], [[date:Name]], [[match:Owner|Name]], [[block:Who|Target]], [[call:Name|missed/incoming/outgoing/ended]]. No blank lines inside message blocks.
 </phone_reminder>`;
 
 function syncPrompt() {
@@ -1541,7 +1578,21 @@ function openComposer() {
       <div class="menu_button" data-t="post">Post insta</div>
       <div class="menu_button" data-t="story">Story</div>
       <div class="menu_button" data-t="x">Post no X</div>
+      <div class="menu_button" data-t="sms">Mensagem</div>
+      <div class="menu_button" data-t="call">Ligação</div>
     </div>
+    <div class="pui-msgbox" style="display:none;">
+      <label class="pui-small">Com quem</label>
+      <select class="text_pole pui-to"></select>
+      <div class="pui-call-only"><label class="pui-small">Tipo</label>
+        <select class="text_pole pui-calltype"><option value="missed">Ligação perdida (dele/dela)</option><option value="incoming">Ligando agora pra mim</option><option value="outgoing">Eu ligando</option><option value="ended">Ligação encerrada</option></select>
+        <input class="text_pole pui-callextra" placeholder="quantas perdidas (ex: 3) ou duração (ex: 4:12)"></div>
+      <div class="pui-sms-only"><label class="pui-small">Horário (opcional)</label>
+        <input class="text_pole pui-time" placeholder="ex: 23:41">
+        <label class="pui-small">Suas mensagens, uma por linha</label>
+        <textarea class="text_pole pui-lines" rows="4"></textarea></div>
+    </div>
+    <div class="pui-postbox">
     <label class="pui-small">Quem posta</label>
     <select class="text_pole pui-who"></select>
     <label class="pui-small pui-photo-label">Foto</label>
@@ -1554,15 +1605,22 @@ function openComposer() {
       <input class="text_pole pui-more" placeholder="reposts">
     </div>
     <div class="pui-small pui-hint">Números em branco: a extensão inventa.</div>
+    </div>
     <div class="menu_button pui-insert" style="margin-top:8px;"><i class="fa-solid fa-paper-plane"></i> Colocar na mensagem</div>
   </div>
 </div>`);
     people.forEach((p, i) => box.find('.pui-who').append(`<option value="${i}">${esc(p.name)}</option>`));
     box.find('.pui-who').val(String(people.indexOf(me)));
+    people.filter(p => p !== me).forEach(p => box.find('.pui-to').append(`<option value="${esc(p.name)}">${esc(savedName(me, p.name) ? `${p.name} (${savedName(me, p.name)})` : p.name)}</option>`));
 
     const render = () => {
         box.find('.pui-tabs .menu_button').removeClass('pui-active').filter(`[data-t="${state.type}"]`).addClass('pui-active');
         const t = state.type;
+        const phone = t === 'sms' || t === 'call';
+        box.find('.pui-msgbox').toggle(phone);
+        box.find('.pui-call-only').toggle(t === 'call'); box.find('.pui-sms-only').toggle(t === 'sms');
+        box.find('.pui-postbox').toggle(!phone);
+        if (phone) return;
         box.find('.pui-cap-label').text(t === 'story' ? 'Texto por cima (opcional)' : t === 'x' ? 'Texto do post' : 'Legenda');
         box.find('.pui-more').attr('placeholder', t === 'x' ? 'reposts' : t === 'post' ? '' : '').toggle(t === 'x');
         box.find('.pui-stats, .pui-hint').toggle(t !== 'story');
@@ -1589,6 +1647,21 @@ function openComposer() {
     box.on('click', e => { if (e.target === box[0]) box.remove(); });
     box.find('.pui-insert').on('click', () => {
         const t = state.type; const p = state.person;
+        if (t === 'sms' || t === 'call') {
+            const to = box.find('.pui-to').val();
+            if (!to) { toastr.warning('Adicione mais pessoas no painel'); return; }
+            if (t === 'call') {
+                const ty = box.find('.pui-calltype').val(); const ex = cleanField(box.find('.pui-callextra').val());
+                insertAtCursor(`[[call:${to}|${ty}${ex ? '|' + ex : ''}]]`);
+            } else {
+                const lines = String(box.find('.pui-lines').val() || '').split('\n').map(cleanField).filter(Boolean);
+                if (!lines.length) { toastr.warning('Escreva pelo menos uma mensagem'); return; }
+                const tm = cleanField(box.find('.pui-time').val());
+                insertAtCursor(`[[sms:${to}${tm ? '|' + tm : ''}]]\n` + lines.map(l => `@${me.name}: ${l}`).join('\n') + '\n[[/sms]]');
+            }
+            box.remove();
+            return;
+        }
         const kind = t === 'story' ? 'story' : 'post';
         let id = state.photo;
         if (id === 'random') { const free = availablePhotos(p, kind); id = free.length ? free[Math.floor(Math.random() * free.length)].id : ''; }
