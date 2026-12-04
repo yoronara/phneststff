@@ -838,6 +838,34 @@ function appIcon(key, size) {
     return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:${r}px;flex-shrink:0;background:linear-gradient(135deg,${app[0]});color:#fff;">${SVG(ICON[app[1]], Math.round(size * 0.55))}</span>`;
 }
 
+// reads a playlist exported as CSV (Exportify and similar): "Song — Artist" lines
+function csvRows(text) {
+    const rows = []; let row = []; let cur = ''; let q = false;
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+        else if (c === '"') q = true;
+        else if (c === ',') { row.push(cur); cur = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+        else cur += c;
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(r => r.some(x => x.trim()));
+}
+function songsFromCsv(text) {
+    const rows = csvRows(String(text || '').replace(/^﻿/, ''));
+    if (rows.length < 2) return [];
+    const head = rows[0].map(h => h.trim().toLowerCase());
+    const ti = head.findIndex(h => /^(track name|track|song|song name|title|name|nome|música|musica)$/.test(h));
+    const ai = head.findIndex(h => /^(artist name\(s\)|artist name|artist names|artists|artist|artista|artistas)$/.test(h));
+    if (ti < 0) return [];
+    return rows.slice(1).map(r => {
+        const t = (r[ti] || '').trim();
+        const a = ai >= 0 ? (r[ai] || '').split(/[,;]/)[0].trim() : '';
+        return t ? (a ? `${t} — ${a}` : t) : '';
+    }).filter(Boolean);
+}
+
 // the person's playlist from the panel: one "Song — Artist" per line
 function playlist(p) {
     return String(p?.playlist || '').split('\n').map(l => l.trim()).filter(Boolean)
@@ -1395,8 +1423,25 @@ function renderBody(person) {
     });
     cbox.find('.pui-addcontact').on('click', () => { person.contacts.push({ who: '', as: '' }); renderPeople(); changed(); });
     box.find('.pui-phone').append(cbox);
+    box.find('.pui-phone').append(`<div class="pui-small" style="margin-top:6px;"><b>Músicas</b> (Spotify da tela de bloqueio)</div>`);
     box.find('.pui-phone').append(`<textarea class="text_pole pui-playlist" rows="3" placeholder="Músicas que essa pessoa escuta (aparecem no Spotify da tela de bloqueio). Uma por linha: Música — Artista"></textarea>`);
     box.find('.pui-playlist').val(person.playlist || '').on('input', function () { person.playlist = this.value; changed(); });
+    box.find('.pui-phone').append(`<div class="pui-row"><div class="menu_button pui-csv"><i class="fa-solid fa-file-import"></i> Importar playlist (CSV)</div><div class="pui-small">do exportify.app</div></div>`);
+    box.find('.pui-csv').on('click', () => {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = '.csv,text/csv';
+        inp.onchange = async () => {
+            const f = inp.files?.[0]; if (!f) return;
+            const songs = songsFromCsv(await f.text());
+            if (!songs.length) { toastr.warning('Não achei músicas nesse arquivo (precisa ter as colunas Track Name e Artist Name)'); return; }
+            const have = new Set(String(person.playlist || '').split('\n').map(l => slug(l)).filter(Boolean));
+            const add = songs.filter(x => !have.has(slug(x)));
+            person.playlist = [String(person.playlist || '').trim(), ...add].filter(Boolean).join('\n');
+            renderPeople(); changed();
+            toastr.success(`${add.length} músicas adicionadas`);
+        };
+        inp.click();
+    });
     box.find('.pui-phone').append(`<div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>`);
     box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
         const [f] = await pickFiles(false); if (!f) return;
