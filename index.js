@@ -1377,6 +1377,79 @@ function resizeToBase64(file, maxSide) {
         img.src = URL.createObjectURL(file);
     });
 }
+/* ---------- reading photos with the model (SillyTavern's Image Captioning) ---------- */
+const DESC_PROMPT = 'Describe this photo in one or two short sentences, in English, for a photo bank: what is visible (setting, clothes, pose, hair, lighting, mood). Plain description only. Do not mention tattoos and do not guess who the person is.';
+async function photoDataUrl(src) {
+    let res = null;
+    try { res = await fetch(src); } catch { /* try through the proxy */ }
+    if ((!res || !res.ok) && /^https?:/i.test(src)) res = await fetch('/proxy/' + src);
+    if (!res || !res.ok) throw new Error('não consegui abrir a imagem');
+    const blob = await res.blob();
+    return await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(blob); });
+}
+let captionWarned = false;
+async function describePhoto(ph) {
+    const { getMultimodalCaption } = await import('../../shared.js');
+    const data = await photoDataUrl(ph.src);
+    const text = String(await getMultimodalCaption(data, DESC_PROMPT) || '').trim().replace(/^["']|["']$/g, '');
+    if (text) ph.desc = text;
+    return text;
+}
+async function describeMany(list) {
+    let n = 0;
+    for (const ph of list) {
+        try { if (await describePhoto(ph)) n++; renderPeople(); changed(); }
+        catch (e) {
+            console.error('[PhoneUI] describe', e);
+            if (!captionWarned) { captionWarned = true; toastr.warning('Não consegui descrever. Ative e configure a extensão Image Captioning do SillyTavern (fonte: Multimodal, com um modelo que leia imagem).', '', { timeOut: 9000 }); }
+            break;
+        }
+    }
+    if (n) toastr.success(`${n} foto(s) descrita(s)`);
+    captionWarned = false;
+}
+// vertical 9:16-ish pictures are stories, the rest posts
+function autoUse(src) {
+    return new Promise(ok => {
+        const im = new Image();
+        im.onload = () => ok(im.naturalHeight / Math.max(1, im.naturalWidth) >= 1.6 ? 'story' : 'post');
+        im.onerror = () => ok('any');
+        im.src = src;
+    });
+}
+
+/* ---------- Pinterest board import (board RSS through SillyTavern's CORS proxy) ---------- */
+function boardRss(url) {
+    const m = String(url || '').trim().match(/pinterest\.[a-z.]+\/([^/?#\s]+)\/([^/?#\s]+)/i);
+    if (!m || /^(pin|search|ideas)$/i.test(m[1])) return null;
+    return `https://www.pinterest.com/${m[1]}/${m[2].replace(/\.rss$/i, '')}.rss`;
+}
+async function pinterestImages(boardUrl) {
+    const rss = boardRss(boardUrl);
+    if (!rss) throw new Error('link');
+    const res = await fetch('/proxy/' + rss);
+    if (res.status === 404 && (await res.clone().text()).includes('CORS proxy is disabled')) throw new Error('proxy');
+    if (!res.ok) throw new Error('board');
+    const xml = new DOMParser().parseFromString(await res.text(), 'text/xml');
+    const urls = [];
+    xml.querySelectorAll('item').forEach(it => {
+        const html = it.querySelector('description')?.textContent || '';
+        const m = html.match(/https:\/\/i\.pinimg\.com\/[^"'\s]+?\.(?:jpe?g|png|webp)/i);
+        if (m) urls.push(m[0].replace(/\/\d+x\//, '/736x/'));
+    });
+    return [...new Set(urls)];
+}
+async function addPhotoFromUrl(person, url) {
+    const res = await fetch('/proxy/' + url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const path = await uploadFile(new File([blob], 'pin.jpg', { type: blob.type || 'image/jpeg' }), 1080);
+    if (!path) return null;
+    const ph = { id: newId(), src: path, desc: '', use: await autoUse(path) };
+    person.photos.push(ph);
+    return ph;
+}
+
 async function uploadFile(file, maxSide) {
     try {
         const image = await resizeToBase64(file, maxSide);
@@ -1566,7 +1639,11 @@ function renderBody(person) {
   <div class="pui-app-head"><i class="fa-solid fa-images"></i><b>Fotos do Instagram e X</b></div>
   <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. Uma foto nunca sai duas vezes no mesmo chat.</div>
   <div class="pui-photos"></div>
-  <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
+  <div class="pui-row" style="flex-wrap:wrap;gap:6px;">
+    <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
+    <div class="menu_button pui-pin"><i class="fa-brands fa-pinterest"></i> Importar do Pinterest</div>
+    <div class="menu_button pui-descall"><i class="fa-solid fa-wand-magic-sparkles"></i> Descrever as sem descrição</div>
+  </div>
 </div>`));
     }
     const photos = box.find('.pui-photos');
@@ -1579,6 +1656,7 @@ function renderBody(person) {
     <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option></select>
   </div>
   <div class="pui-photo-btns">
+    <div class="menu_button fa-solid fa-wand-magic-sparkles pui-desc1" title="Descrever com IA"></div>
     <div class="menu_button fa-solid fa-arrow-up" title="Subir"></div>
     <div class="menu_button fa-solid fa-trash" title="Remover"></div>
   </div>
@@ -1592,17 +1670,46 @@ function renderBody(person) {
         row.find('.pui-use').val(photoUse(ph)).on('change', function () { ph.use = this.value; delete ph.posted; changed(); });
         row.find('.fa-arrow-up').on('click', () => { if (!i) return; [person.photos[i - 1], person.photos[i]] = [person.photos[i], person.photos[i - 1]]; renderPeople(); changed(); });
         row.find('.fa-trash').on('click', () => { person.photos.splice(i, 1); renderPeople(); changed(); });
+        row.find('.pui-desc1').on('click', () => { toastr.info('Descrevendo...'); describeMany([ph]); });
         photos.append(row);
     });
     box.find('.pui-addphoto').on('click', async () => {
         const files = await pickFiles(true);
         if (!files.length) return;
         toastr.info(`Subindo ${files.length} foto(s)...`);
+        const added = [];
         for (const f of files) {
             const path = await uploadFile(f, 1080);
-            if (path) person.photos.push({ id: newId(), src: path, desc: '', use: 'any' });
+            if (path) { const ph = { id: newId(), src: path, desc: '', use: await autoUse(path) }; person.photos.push(ph); added.push(ph); }
         }
         renderPeople(); changed();
+        if (added.length) { toastr.info('Descrevendo as fotos novas...'); describeMany(added); }
+    });
+    box.find('.pui-descall').on('click', () => {
+        const list = person.photos.filter(p => p.src && !String(p.desc || '').trim());
+        if (!list.length) { toastr.info('Todas as fotos já têm descrição'); return; }
+        toastr.info(`Descrevendo ${list.length} foto(s)...`); describeMany(list);
+    });
+    box.find('.pui-pin').on('click', async () => {
+        const url = prompt('Link da pasta (board) do Pinterest, ex: https://www.pinterest.com/seuuser/jin/');
+        if (!url) return;
+        let urls;
+        try { urls = await pinterestImages(url); }
+        catch (e) {
+            const why = e.message === 'link' ? 'Esse link não é de uma pasta. Abra a pasta no Pinterest e copie o link dela (pinterest.com/usuario/nome-da-pasta).'
+                : e.message === 'proxy' ? 'Falta ligar o proxy do SillyTavern: no config.yaml troque enableCorsProxy: false por true e reinicie o ST.'
+                : 'O Pinterest não liberou essa pasta. Ela precisa ser pública.';
+            toastr.warning(why, '', { timeOut: 10000 }); return;
+        }
+        const have = new Set(person.photos.map(p => p.pin).filter(Boolean));
+        const fresh = urls.filter(u => !have.has(u));
+        if (!fresh.length) { toastr.info('Nenhuma foto nova nessa pasta'); return; }
+        toastr.info(`Baixando ${fresh.length} foto(s) do Pinterest...`);
+        const added = [];
+        for (const u of fresh) { const ph = await addPhotoFromUrl(person, u).catch(() => null); if (ph) { ph.pin = u; added.push(ph); } }
+        renderPeople(); changed();
+        toastr.success(`${added.length} foto(s) importada(s)`);
+        if (added.length) { toastr.info('Descrevendo...'); describeMany(added); }
     });
     return box;
 }
