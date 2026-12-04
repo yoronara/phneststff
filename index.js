@@ -893,11 +893,11 @@ function renderLock(nameRaw, time, date, body) {
         const mm = line.match(/^(?:♪|♫|music:|song:)\s*(.+)$/i);
         if (mm) {
             const [t0, a0] = mm[1].split(/\s+[—–-]\s+/);
-            const { title, artist } = pickSong(owner, t0, a0);
+            const title = t0; const artist = a0;
             const sp = S().icons?.spotify || BUNDLED_ICONS.spotify;
             music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
                 + '<div style="display:flex;gap:12px;align-items:center;">'
-                + `<div data-pui-song="${esc(title)}|${esc(artist || '')}" style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
+                + `<div data-pui-song="${esc(title)}|${esc(artist || '')}|${esc(owner?.name || '')}" style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
                 + `<div style="min-width:0;flex:1;"><div style="font-size:16px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:14px;line-height:18px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div></div>`
                 + (sp ? `<img src="${esc(sp)}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;align-self:flex-start;">` : `<span style="align-self:flex-start;opacity:.7;">${SVG(ICON.note, 18)}</span>`)
                 + '</div>'
@@ -1089,26 +1089,38 @@ function jsonp(url) {
         document.head.appendChild(sc);
     });
 }
+const looseEq = (x, y) => { const a = slug(x); const b = slug(y); return !!a && !!b && (a === b || (Math.min(a.length, b.length) > 3 && (a.includes(b) || b.includes(a)))); };
+// looks the song up (iTunes, then Deezer): is it a real song, and what is its cover
 async function findArt(title, artist) {
     const key = slug(title) + '|' + slug(artist);
     const s = S(); s.art = s.art || {};
-    if (s.art[key] !== undefined) return s.art[key];
+    const cached = s.art[key];
+    if (cached && typeof cached === 'object') return cached;
     if (artMem[key]) return artMem[key];
     artMem[key] = (async () => {
         const q = encodeURIComponent(`${title} ${artist}`.trim());
-        let url = '';
+        const out = { url: '', real: false }; let reached = false;
+        const take = (list, tn, an, art) => {
+            const hit = list.find(r => looseEq(tn(r), title) && (!artist || looseEq(an(r), artist)));
+            if (hit) { out.real = true; out.url = art(hit) || out.url; }
+            else if (!out.url && list[0]) out.url = '';
+        };
         try {
-            const d = await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=1`);
-            url = d?.results?.[0]?.artworkUrl100?.replace('100x100bb', '600x600bb') || '';
+            const d = await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=8`);
+            reached = true;
+            take(d?.results || [], r => r.trackName, r => r.artistName, r => r.artworkUrl100?.replace('100x100bb', '600x600bb'));
         } catch { /* try the next one */ }
-        if (!url) {
+        if (!out.real) {
             try {
-                const d = await jsonp(`https://api.deezer.com/search?q=${q}&limit=1&output=jsonp`);
-                url = d?.data?.[0]?.album?.cover_xl || d?.data?.[0]?.album?.cover_big || '';
-            } catch { /* no cover */ }
+                const d = await jsonp(`https://api.deezer.com/search?q=${q}&limit=8&output=jsonp`);
+                reached = true;
+                take(d?.data || [], r => r.title, r => r.artist?.name, r => r.album?.cover_xl || r.album?.cover_big);
+            } catch { /* nothing found */ }
         }
-        s.art[key] = url; saveSettingsDebounced();
-        return url;
+        // no internet / search blocked: don't call the song made up, and try again next time
+        if (!reached) { out.real = true; delete artMem[key]; return out; }
+        s.art[key] = out; saveSettingsDebounced();
+        return out;
     })();
     return artMem[key];
 }
@@ -1116,9 +1128,20 @@ function loadAlbumArt(root = document) {
     root.querySelectorAll('[data-pui-song]').forEach(async el => {
         if (el.dataset.puiArt) return;
         el.dataset.puiArt = '1';
-        const [title, artist] = el.dataset.puiSong.split('|');
-        const url = await findArt(title, artist || '');
-        if (url) { el.style.background = `url("${url}") center/cover no-repeat`; el.innerHTML = ''; }
+        let [title, artist, ownerName] = el.dataset.puiSong.split('|');
+        let found = await findArt(title, artist || '');
+        // a made-up song (not found anywhere) becomes one of the owner's playlist songs
+        if (!found.real) {
+            const owner = findPerson(ownerName || '');
+            const pick = playlist(owner).length ? pickSong(owner, title, artist) : null;
+            if (pick && slug(pick.title) !== slug(title)) {
+                const info = el.nextElementSibling;
+                if (info?.children?.[0]) info.children[0].textContent = pick.title;
+                if (info?.children?.[1]) info.children[1].textContent = pick.artist || '';
+                found = await findArt(pick.title, pick.artist || '');
+            }
+        }
+        if (found.url) { el.style.background = `url("${found.url}") center/cover no-repeat`; el.innerHTML = ''; }
     });
 }
 function refreshMounts() {
@@ -1309,7 +1332,7 @@ PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 ! Julia: you up?
 ! Instagram: sarahjenkins liked your photo
 [[/lock]]
-The ♪ line is a REAL, existing song by a real artist (one you are sure exists, e.g. the artist's well-known songs); never make up a title. If that person has a playlist listed under Accounts, pick only from it.
+The ♪ line is a REAL, existing song by a real artist (one you are sure exists, e.g. the artist's well-known songs); never make up a title. If that person has a playlist listed under Accounts, prefer songs from it, but any real song fits.
 The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
 
 DATING APP (one line each), only for people listed below as having a dating app profile.
