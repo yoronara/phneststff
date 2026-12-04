@@ -1401,7 +1401,7 @@ function resizeToBase64(file, maxSide) {
     });
 }
 /* ---------- reading photos with the model (SillyTavern's Image Captioning) ---------- */
-const DESC_PROMPT = 'Describe this photo in one or two short sentences, in English, for a photo bank: what is visible (setting, clothes, pose, hair, lighting, mood). Plain description only. Do not mention tattoos and do not guess who the person is.';
+const descPrompt = name => `This photo was posted by ${name || 'the person'}. Describe it in ONE short sentence of at most 20 words, in English. If a person is in it, they are ${name || 'the poster'}: start with "${name || 'They'}," and say what they wear, what they are doing and where (e.g. "${name || 'Sarah'}, in an oversized white t-shirt, taking a mirror selfie by the dining table."). If nobody is in it, just say what is shown. No mood, no lighting, no "young woman", no hair or body descriptions, no tattoos.`;
 async function photoDataUrl(src) {
     let res = null;
     try { res = await fetch(src); } catch { /* try through the proxy */ }
@@ -1411,17 +1411,17 @@ async function photoDataUrl(src) {
     return await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(blob); });
 }
 let captionWarned = false;
-async function describePhoto(ph) {
+async function describePhoto(ph, name) {
     const { getMultimodalCaption } = await import('../../shared.js');
     const data = await photoDataUrl(ph.src);
-    const text = String(await getMultimodalCaption(data, DESC_PROMPT) || '').trim().replace(/^["']|["']$/g, '');
+    const text = String(await getMultimodalCaption(data, descPrompt(name)) || '').trim().replace(/^["']|["']$/g, '');
     if (text) ph.desc = text;
     return text;
 }
-async function describeMany(list) {
+async function describeMany(list, name) {
     let n = 0;
     for (const ph of list) {
-        try { if (await describePhoto(ph)) n++; renderPeople(); changed(); }
+        try { if (await describePhoto(ph, name)) n++; renderPeople(); changed(); }
         catch (e) {
             console.error('[PhoneUI] describe', e);
             if (!captionWarned) { captionWarned = true; toastr.warning(`Não consegui descrever: ${String(e?.message || e).slice(0, 300)}`, 'Image Captioning', { timeOut: 15000 }); }
@@ -1693,7 +1693,7 @@ function renderBody(person) {
         row.find('.pui-use').val(photoUse(ph)).on('change', function () { ph.use = this.value; delete ph.posted; changed(); });
         row.find('.fa-arrow-up').on('click', () => { if (!i) return; [person.photos[i - 1], person.photos[i]] = [person.photos[i], person.photos[i - 1]]; renderPeople(); changed(); });
         row.find('.fa-trash').on('click', () => { person.photos.splice(i, 1); renderPeople(); changed(); });
-        row.find('.pui-desc1').on('click', () => { toastr.info('Descrevendo...'); describeMany([ph]); });
+        row.find('.pui-desc1').on('click', () => { toastr.info('Descrevendo...'); describeMany([ph], person.name); });
         photos.append(row);
     });
     box.find('.pui-addphoto').on('click', async () => {
@@ -1706,12 +1706,12 @@ function renderBody(person) {
             if (path) { const ph = { id: newId(), src: path, desc: '', use: await autoUse(path) }; person.photos.push(ph); added.push(ph); }
         }
         renderPeople(); changed();
-        if (added.length) { toastr.info('Descrevendo as fotos novas...'); describeMany(added); }
+        if (added.length) { toastr.info('Descrevendo as fotos novas...'); describeMany(added, person.name); }
     });
     box.find('.pui-descall').on('click', () => {
         const list = person.photos.filter(p => p.src && !String(p.desc || '').trim());
         if (!list.length) { toastr.info('Todas as fotos já têm descrição'); return; }
-        toastr.info(`Descrevendo ${list.length} foto(s)...`); describeMany(list);
+        toastr.info(`Descrevendo ${list.length} foto(s)...`); describeMany(list, person.name);
     });
     box.find('.pui-pin').on('click', async () => {
         const url = prompt('Link da pasta (board) do Pinterest, ex: https://www.pinterest.com/seuuser/jin/');
@@ -1732,7 +1732,7 @@ function renderBody(person) {
         for (const u of fresh) { const ph = await addPhotoFromUrl(person, u).catch(() => null); if (ph) { ph.pin = u; added.push(ph); } }
         renderPeople(); changed();
         toastr.success(`${added.length} foto(s) importada(s)`);
-        if (added.length) { toastr.info('Descrevendo...'); describeMany(added); }
+        if (added.length) { toastr.info('Descrevendo...'); describeMany(added, person.name); }
     });
     return box;
 }
