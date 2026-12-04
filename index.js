@@ -474,17 +474,42 @@ function parseSmsItems(headerInner, body, msg, noLookup) {
     return { h, items, same, sides, author };
 }
 
+// who was `name` texting just before this block? (earlier blocks of the same message, then the last few messages)
+function recentPartner(name, body, msg) {
+    if (!name) return '';
+    const re = /^\[\[sms(?:[:| ]([^\]\n]*))?\]\]\n((?:(?!\[\[\/sms\]\])[^\n]*\n)*?)\[\[\/sms\]\]$/gmi;
+    const chat = getContext().chat || [];
+    const at = msg ? chat.indexOf(msg) : -1;
+    const sources = [];
+    if (msg?.mes) {
+        const pos = body ? String(msg.mes).indexOf(body) : -1;
+        sources.push({ m: msg, text: pos > 0 ? String(msg.mes).slice(0, pos) : '' });
+    }
+    for (let i = (at >= 0 ? at : chat.length) - 1; i >= 0 && sources.length < 8; i--) if (chat[i]?.mes) sources.push({ m: chat[i], text: String(chat[i].mes) });
+    for (const src of sources) {
+        const blocks = [...src.text.matchAll(re)].reverse();
+        for (const b of blocks) {
+            const r = resolveSms(b[1], b[2], src.m, undefined, true);
+            const ns = [r.ownerName, r.contact].filter(Boolean);
+            if (!ns.some(n => r.same(n, name))) continue;
+            const other = ns.find(n => !r.same(n, name));
+            if (other) return personOf(other)?.name || other;
+        }
+    }
+    return '';
+}
+
 // works out the whole chat. Simple rule, no guessing about phones:
 // your character is always on the right; if they are not in the chat, the bot's character;
 // otherwise whoever texted last. The header shows the other person.
-function resolveSms(headerInner, body, msg, forceRight) {
+function resolveSms(headerInner, body, msg, forceRight, noLookback) {
     const { h, items: all, same, sides, author } = parseSmsItems(headerInner, body, msg);
     const items = all.filter(x => !x.sys);
     const names = [];
     for (const x of items) if (x.name && !names.some(n => same(n, x.name))) names.push(x.name);
     // one-sided chat: the other person is the one in the header, else whoever wrote this chat message
     if (names.length < 2) {
-        const other = [h.contact, h.ownerName, ...all.filter(x => x.sys).map(x => x.target), author, ...sides]
+        const other = [h.contact, h.ownerName, ...all.filter(x => x.sys).map(x => x.target), (noLookback ? '' : recentPartner(names[0], body, msg)), author, ...sides]
             .find(n => n && !names.some(x => same(x, n)));
         if (other) names.push(personOf(other)?.name || other);
     }
