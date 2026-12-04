@@ -897,7 +897,7 @@ function renderLock(nameRaw, time, date, body) {
             const sp = S().icons?.spotify || BUNDLED_ICONS.spotify;
             music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
                 + '<div style="display:flex;gap:12px;align-items:center;">'
-                + `<div style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
+                + `<div data-pui-song="${esc(title)}|${esc(artist || '')}" style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
                 + `<div style="min-width:0;flex:1;"><div style="font-size:16px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:14px;line-height:18px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div></div>`
                 + (sp ? `<img src="${esc(sp)}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;align-self:flex-start;">` : `<span style="align-self:flex-start;opacity:.7;">${SVG(ICON.note, 18)}</span>`)
                 + '</div>'
@@ -1071,6 +1071,54 @@ function fillMounts(root = document) {
             if (type === 'match') html = a[1] ? renderMatch(a[0], a[1]) : renderMatch('', a[0]);
         } catch (e) { console.error('[PhoneUI] render failed', e); }
         if (html) { el.innerHTML = html; el.dataset.puiDone = '1'; el.style.display = 'block'; }
+    });
+    loadAlbumArt(root);
+}
+
+/* album covers for the lock screen player, looked up once per song and kept */
+const artMem = {};
+function jsonp(url) {
+    return new Promise((resolve, reject) => {
+        const cb = 'puiArt' + Date.now() + Math.random().toString(36).slice(2);
+        const sc = document.createElement('script');
+        const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
+        const t = setTimeout(() => { done(); reject(new Error('timeout')); }, 8000);
+        window[cb] = d => { done(); resolve(d); };
+        sc.onerror = () => { done(); reject(new Error('load')); };
+        sc.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
+        document.head.appendChild(sc);
+    });
+}
+async function findArt(title, artist) {
+    const key = slug(title) + '|' + slug(artist);
+    const s = S(); s.art = s.art || {};
+    if (s.art[key] !== undefined) return s.art[key];
+    if (artMem[key]) return artMem[key];
+    artMem[key] = (async () => {
+        const q = encodeURIComponent(`${title} ${artist}`.trim());
+        let url = '';
+        try {
+            const d = await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=1`);
+            url = d?.results?.[0]?.artworkUrl100?.replace('100x100bb', '600x600bb') || '';
+        } catch { /* try the next one */ }
+        if (!url) {
+            try {
+                const d = await jsonp(`https://api.deezer.com/search?q=${q}&limit=1&output=jsonp`);
+                url = d?.data?.[0]?.album?.cover_xl || d?.data?.[0]?.album?.cover_big || '';
+            } catch { /* no cover */ }
+        }
+        s.art[key] = url; saveSettingsDebounced();
+        return url;
+    })();
+    return artMem[key];
+}
+function loadAlbumArt(root = document) {
+    root.querySelectorAll('[data-pui-song]').forEach(async el => {
+        if (el.dataset.puiArt) return;
+        el.dataset.puiArt = '1';
+        const [title, artist] = el.dataset.puiSong.split('|');
+        const url = await findArt(title, artist || '');
+        if (url) { el.style.background = `url("${url}") center/cover no-repeat`; el.innerHTML = ''; }
     });
 }
 function refreshMounts() {
