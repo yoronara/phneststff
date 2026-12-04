@@ -838,6 +838,23 @@ function appIcon(key, size) {
     return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:${r}px;flex-shrink:0;background:linear-gradient(135deg,${app[0]});color:#fff;">${SVG(ICON[app[1]], Math.round(size * 0.55))}</span>`;
 }
 
+// the person's playlist from the panel: one "Song — Artist" per line
+function playlist(p) {
+    return String(p?.playlist || '').split('\n').map(l => l.trim()).filter(Boolean)
+        .map(l => { const [title, artist] = l.split(/\s+[—–-]\s+/); return { title: (title || '').trim(), artist: (artist || '').trim() }; })
+        .filter(x => x.title);
+}
+// with a playlist, a song the bot made up is swapped for one of the playlist songs (always the same one for that text)
+function pickSong(owner, title, artist) {
+    const list = playlist(owner);
+    if (!list.length) return { title, artist };
+    const key = t => slug(t || '');
+    const hit = list.find(x => key(x.title) === key(title)) || list.find(x => key(title).includes(key(x.title)) && key(x.title).length > 3);
+    if (hit) return hit;
+    let h = 0; for (const c of `${title}|${artist}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return list[h % list.length];
+}
+
 function renderLock(nameRaw, time, date, body) {
     const owner = findPerson(nameRaw);
     const wall = owner?.wallpaper ? `url(&quot;${esc(owner.wallpaper)}&quot;) center/cover no-repeat,` : '';
@@ -847,7 +864,8 @@ function renderLock(nameRaw, time, date, body) {
     for (const line of lines) {
         const mm = line.match(/^(?:♪|♫|music:|song:)\s*(.+)$/i);
         if (mm) {
-            const [title, artist] = mm[1].split(/\s+[—–-]\s+/);
+            const [t0, a0] = mm[1].split(/\s+[—–-]\s+/);
+            const { title, artist } = pickSong(owner, t0, a0);
             const sp = S().icons?.spotify || BUNDLED_ICONS.spotify;
             music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
                 + '<div style="display:flex;gap:12px;align-items:center;">'
@@ -1135,6 +1153,8 @@ function buildInstructions() {
     for (const p of people) {
         const bits = [];
         if (p.ig?.enabled) bits.push(`Instagram @${p.ig.user} (${p.ig.followers} followers)`);
+        const pl = playlist(p);
+        if (pl.length) bits.push(`playlist: ${pl.map(x => x.artist ? `${x.title} — ${x.artist}` : x.title).join('; ')}`);
         if (p.x?.enabled) bits.push(xHandleUnset(p)
             ? `X account with no handle chosen yet (display name "${p.x.display || p.name}", ${p.x.followers} followers): in their first X post write [[x:${p.name}@handle|...]] with a handle you invent that fits who they are (not just their name)`
             : `X @${p.x.user}, display name "${p.x.display}" (${p.x.followers} followers)`);
@@ -1213,6 +1233,7 @@ PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 ! Julia: you up?
 ! Instagram: sarahjenkins liked your photo
 [[/lock]]
+The ♪ line is a REAL, existing song by a real artist (one you are sure exists, e.g. the artist's well-known songs); never make up a title. If that person has a playlist listed under Accounts, pick only from it.
 The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
 
 DATING APP (one line each), only for people listed below as having a dating app profile.
@@ -1374,6 +1395,8 @@ function renderBody(person) {
     });
     cbox.find('.pui-addcontact').on('click', () => { person.contacts.push({ who: '', as: '' }); renderPeople(); changed(); });
     box.find('.pui-phone').append(cbox);
+    box.find('.pui-phone').append(`<textarea class="text_pole pui-playlist" rows="3" placeholder="Músicas que essa pessoa escuta (aparecem no Spotify da tela de bloqueio). Uma por linha: Música — Artista"></textarea>`);
+    box.find('.pui-playlist').val(person.playlist || '').on('input', function () { person.playlist = this.value; changed(); });
     box.find('.pui-phone').append(`<div class="pui-row"><div class="pui-wall" title="Wallpaper do celular"></div><div class="pui-small">Wallpaper da tela de bloqueio<br>(toque pra escolher)</div><div class="menu_button fa-solid fa-xmark pui-wall-del" title="Tirar wallpaper"></div></div>`);
     box.find('.pui-wall').css('background-image', person.wallpaper ? `url("${person.wallpaper}")` : 'none').on('click', async () => {
         const [f] = await pickFiles(false); if (!f) return;
