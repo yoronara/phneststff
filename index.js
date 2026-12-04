@@ -1424,7 +1424,7 @@ async function describeMany(list) {
         try { if (await describePhoto(ph)) n++; renderPeople(); changed(); }
         catch (e) {
             console.error('[PhoneUI] describe', e);
-            if (!captionWarned) { captionWarned = true; toastr.warning('Não consegui descrever. Ative e configure a extensão Image Captioning do SillyTavern (fonte: Multimodal, com um modelo que leia imagem).', '', { timeOut: 9000 }); }
+            if (!captionWarned) { captionWarned = true; toastr.warning(`Não consegui descrever: ${String(e?.message || e).slice(0, 300)}`, 'Image Captioning', { timeOut: 15000 }); }
             break;
         }
     }
