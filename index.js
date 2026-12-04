@@ -1420,7 +1420,9 @@ async function describePhoto(ph, name) {
 }
 async function describeMany(list, name) {
     let n = 0;
-    for (const ph of list) {
+    for (const [i, ph] of list.entries()) {
+        // proxies often allow only a few requests per minute: space them out when describing many
+        if (i > 0) { toastr.info(`Foto ${i + 1} de ${list.length}...`, '', { timeOut: 3000 }); await new Promise(r => setTimeout(r, 21000)); }
         try { if (await describePhoto(ph, name)) n++; renderPeople(); changed(); }
         catch (e) {
             console.error('[PhoneUI] describe', e);
