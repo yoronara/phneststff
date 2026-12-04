@@ -46,8 +46,6 @@ function ensureDating(p) {
     if (!p.dating) {
         const old = (p.photos || []).filter(ph => ph.use === 'dating');
         p.dating = emptyDating(old.length > 0);
-        p.dating.photos = old.map(ph => ph.src).filter(Boolean);
-        p.photos = (p.photos || []).filter(ph => ph.use !== 'dating');
     }
     p.dating.photos = p.dating.photos || [];
     return p;
@@ -951,8 +949,9 @@ function renderLock(nameRaw, time, date, body) {
 /* ---------- dating app ---------- */
 function datingPhotos(person) {
     if (!person) return [];
-    const own = (person.dating?.photos || []).filter(Boolean);
-    const list = own.length ? [...own] : (person.photos || []).filter(p => p.src && photoUse(p) === 'profile').map(p => p.src);
+    // photos marked "App de namoro" in the photo bank first, then the ones in the dating box
+    const own = [...(person.photos || []).filter(p => p.src && photoUse(p) === 'dating').map(p => p.src), ...(person.dating?.photos || []).filter(Boolean)];
+    const list = own.length ? [...new Set(own)] : (person.photos || []).filter(p => p.src && photoUse(p) === 'profile').map(p => p.src);
     if (!list.length && person.pfp) list.push(person.pfp);
     return list.slice(0, 5);
 }
@@ -1261,7 +1260,8 @@ function buildInstructions() {
             const d = p.dating;
             const info = [d.age && `age ${d.age}`, d.dist, d.job, d.bio && `bio "${String(d.bio).split('\n').join(' / ')}"`].filter(Boolean).join(', ');
             const missing = [!d.age && 'age', !d.dist && 'distance', !d.bio && 'bio'].filter(Boolean);
-            bits.push(`has a dating app profile${info ? ` (${info})` : ''}${missing.length ? `; ${missing.join(', ')} not set yet: invent ${missing.length > 1 ? 'them' : 'it'} in the tag the first time, fitting who they are` : ''}`);
+            const dpics = (p.photos || []).filter(ph => ph.src && photoUse(ph) === 'dating' && String(ph.desc || '').trim()).slice(0, 5).map(ph => ph.desc.trim());
+            bits.push(`has a dating app profile${info ? ` (${info})` : ''}${dpics.length ? `, profile photos: ${dpics.join(' / ')}` : ''}${missing.length ? `; ${missing.join(', ')} not set yet: invent ${missing.length > 1 ? 'them' : 'it'} in the tag the first time, fitting who they are` : ''}`);
         }
         if (!bits.length) continue;
         lines.push(`- ${p.name}: ${bits.join('; ')}. Use "${p.name}" in the tags; the app fills in the right handle and picture.`);
@@ -1656,11 +1656,11 @@ function renderBody(person) {
         }
         box.find('.pui-dt').append(dt);
     }
-    if (person.ig.enabled || person.x.enabled) {
+    if (person.ig.enabled || person.x.enabled || person.dating?.enabled) {
         box.append($(`
 <div class="pui-app">
-  <div class="pui-app-head"><i class="fa-solid fa-images"></i><b>Fotos do Instagram e X</b></div>
-  <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. Uma foto nunca sai duas vezes no mesmo chat.</div>
+  <div class="pui-app-head"><i class="fa-solid fa-images"></i><b>Fotos</b></div>
+  <div class="pui-small"><b>Perfil</b>: já estava postada antes da história (aparece no grid). <b>Posts</b> / <b>Stories</b> / <b>Posts e stories</b>: fica guardada pra ser postada. <b>App de namoro</b>: aparece no perfil do app de namoro (o bot lê a descrição). Uma foto nunca sai duas vezes no mesmo chat.</div>
   <div class="pui-photos"></div>
   <div class="pui-row" style="flex-wrap:wrap;gap:6px;">
     <div class="menu_button pui-addphoto"><i class="fa-solid fa-plus"></i> Adicionar fotos</div>
@@ -1676,7 +1676,7 @@ function renderBody(person) {
   <div class="pui-thumb" title="Trocar imagem"></div>
   <div class="pui-photo-main">
     <textarea class="text_pole" rows="2" placeholder="Descreva a foto pro bot (em inglês)"></textarea>
-    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option></select>
+    <select class="text_pole pui-use"><option value="profile">Perfil (já postada)</option><option value="post">Posts</option><option value="story">Stories</option><option value="any">Posts e stories</option><option value="dating">App de namoro</option></select>
   </div>
   <div class="pui-photo-btns">
     <div class="menu_button fa-solid fa-wand-magic-sparkles pui-desc1" title="Descrever com IA"></div>
