@@ -763,55 +763,91 @@ function userNames() {
     for (const n of [...names]) { const f = n.split(/\s+/)[0]; if (f.length > 1) names.push(f); }
     return [...new Set(names)].sort((a, b) => b.length - a.length);
 }
-function guardText(text, msg) {
+const ACTS = 'smiled|smirked|grinned|laughed|giggled|chuckled|snorted|nodded|shrugged|sighed|stood|sat|walked|stepped|turned|leaned|reached|grabbed|took|pulled|pushed|crossed|tilted|rolled|bit|licked|kissed|touched|ran|moved|rose|got|came|went|left|followed|opened|closed|picked|put|set|placed|held|hugged|wrapped|tugged|glanced|stared|blinked|frowned|flushed|blushed|swallowed|hesitated|paused|repeated|mouthed|texted|typed|wrote|sent|decided|thought|wondered|wanted|felt|knew|realized|realised|remembered|considered|tucked|slid|shifted|lifted|raised|lowered|dropped|handed|offered|pressed|squeezed|waved|pointed|looked away|looked up|looked down|looked at|winced|flinched|shivered|trembled|cried|sobbed|screamed|yawned|stretched|pocketed|unlocked|locked|scrolled|tapped|kept|watched|let|made|started|stopped|tried|began|leaned in|whirled|spun|knelt|climbed|jumped|danced|drank|ate|sipped|lit|smoked|exhaled|inhaled|huffed|scoffed|nudged|elbowed|slapped|punched|hit|shoved|caught|pulled away|stepped back';
+// which sentences are {{user}}'s character acting, speaking or thinking
+function guardText(text, msg, mode = 'cut') {
     const names = userNames();
     if (!names.length) return { text, cut: [] };
     const N = `(?:${names.map(esc_re).join('|')})`;
-    const reActs = new RegExp(`^\\s*(?:[*_]+)?(?:(?:then|and|but|so|still|finally|slowly|quietly|instead),?\\s+)?${N}\\s+(?!and\\b|or\\b|&)(?:[a-z]+ly\\s+)?[a-z]`, 'i');
-    const reBody = new RegExp(`^\\s*(?:[*_]+)?(?:(?:then|and|but|so),?\\s+)?${N}['’]s\\s+(?:[a-z]+\\s+)?(?:${BODY})\\b`, 'i');
-    const reSays = new RegExp(`(?:["“”][^"“”]*["“”][,.!?]?\\s*${N}\\s+(?:${SAY})\\b)|(?:\\b${N}\\s+(?:${SAY})\\b[^"“”]*["“])|(?:(?:${SAY})\\s+${N}\\b)`, 'i');
-    const reShe = /^\s*(?:[*_]+)?(?:she|her)\b/i;
+    const ctx = getContext();
+    const bot = String(msg?.name || ctx.name2 || '');
+    const botP = personOf(bot);
+    const me = findPerson(ctx.name1 || '');
+    // other named people (not her, not the bot's character): once one of them is mentioned, "she" may be someone else
+    const others = [];
+    for (const p of S().people) {
+        if (p.off || p === me || p === botP) continue;
+        for (const n of [p.name, ...(p.aliases || [])]) if (n && !String(n).includes('{{') && n.length > 1) others.push(n);
+    }
+    const O = others.length ? new RegExp(`\\b(?:${others.map(esc_re).join('|')})\\b`, 'gi') : null;
+    const U = new RegExp(`\\b${N}\\b`, 'gi');
+    const lastRef = s => { // who is mentioned last in this piece of text
+        let pos = -1; let who = null; let m;
+        U.lastIndex = 0; while ((m = U.exec(s))) if (m.index >= pos) { pos = m.index; who = 'user'; }
+        if (O) { O.lastIndex = 0; while ((m = O.exec(s))) if (m.index >= pos) { pos = m.index; who = 'other'; } }
+        return who;
+    };
+    const pre = '^\\s*(?:[*_]+)?(?:(?:then|and|but|so|still|finally|slowly|quietly|instead|now),?\\s+)?';
+    const reActs = new RegExp(`${pre}${N}\\s+(?!and\\b|or\\b|&|was\\b|is\\b|had\\b|has\\b|seemed\\b|looked\\s+(?!at|away|up|down))(?:[a-z]+ly\\s+)?[a-z]`, 'i');
+    const reBody = new RegExp(`${pre}${N}['’]s\\s+(?:[a-z]+\\s+)?(?:${BODY})\\b\\s+(?!was\\b|were\\b|is\\b|are\\b)[a-z]`, 'i');
+    const reSays = new RegExp(`(?:["“”][^"“”]*["“”][,.!?]?\\s*${N}\\s+(?:${SAY})\\b)|(?:\\b${N}\\s+(?:${SAY})\\b[^"“”]*["“])|(?:["“”]\\s*(?:${SAY})\\s+${N}\\b)`, 'i');
+    const reSheActs = new RegExp(`${pre}she\\s+(?:[a-z]+ly\\s+)?(?:${ACTS}|${SAY})\\b`, 'i');
+    const reSheBody = new RegExp(`${pre}her\\s+(?:[a-z]+\\s+)?(?:${BODY})\\s+(?!was\\b|were\\b|is\\b|are\\b|looked\\b|seemed\\b)[a-z]+ed\\b`, 'i');
+    const reSheSays = new RegExp(`["“”][,.!?]?\\s*she\\s+(?:${SAY})\\b|\\bshe\\s+(?:${SAY})\\b[^"“”]*["“]|^\\s*she\\s+(?:${SAY})\\b`, 'i');
     const sent = (() => { try { return userSentTexts(); } catch { return new Map(); } })();
     const cut = [];
-    const lines = String(text).split('\n');
-    let inBlock = false;
     const out = [];
-    for (const line of lines) {
+    let inBlock = false;
+    // with no other woman named yet, "she" in a scene with your character is her
+    let ref = 'user';
+    let stopped = false;
+    for (const line of String(text).split('\n')) {
+        if (stopped) break;
         const t = line.trim();
         if (/^\[\[\s*(?:sms|grupo|group|gc|lock)\b/i.test(t)) { inBlock = true; out.push(line); continue; }
-        if (/^\[\[[^\]]*\]\]\s*$/.test(t)) { out.push(line); continue; }
         if (/^\[\[\//.test(t)) { inBlock = false; out.push(line); continue; }
+        if (/^\[\[[^\]]*\]\]\s*$/.test(t)) { out.push(line); continue; }
         if (inBlock) {
-            // inside a phone block: texts the bot writes as her (not repeats of what you sent) are hers to write
             const m = t.match(/^[@＠]\s*([^:]{1,40}):\s*(.+)$/);
             if (m && names.some(n => slug(n) === slug(m[1])) && !sent.has(smsKey(m[2]))) { cut.push(t); continue; }
             out.push(line); continue;
         }
         if (!t || /^[@!♪♫]|^(::|>>|<<)/.test(t)) { out.push(line); continue; }
-        // sentence by sentence; a "she" right after one of her sentences is still her
         const parts = t.match(/[^.!?…]+(?:[.!?…]+["”’*_)]*|$)\s*/g) || [t];
         let prevHers = false; const keep = [];
+        // a dialogue paragraph tagged as hers ("…," she asked / Jin said, "…"): every quote in it is hers
+        const tagHers = reSays.test(t) || (ref === 'user' && reSheSays.test(t));
         for (const sp of parts) {
-            const hers = reActs.test(sp) || reBody.test(sp) || reSays.test(sp) || (prevHers && reShe.test(sp));
-            if (hers) { cut.push(sp.trim()); prevHers = true; continue; }
+            const sheIsHer = ref === 'user';
+            const quoteHers = tagHers && /["“”]/.test(sp);
+            const hers = quoteHers || reActs.test(sp) || reBody.test(sp) || reSays.test(sp)
+                || ((sheIsHer || prevHers) && (reSheActs.test(sp) || reSheSays.test(sp) || reSheBody.test(sp)));
+            const r = lastRef(sp); if (r) ref = r;
+            if (hers) {
+                cut.push(sp.trim()); prevHers = true;
+                if (mode === 'stop') { stopped = true; break; }
+                continue;
+            }
             prevHers = false; keep.push(sp);
         }
         const joined = keep.join('').trim();
         if (joined) out.push(line.replace(t, joined));
-        else if (!keep.length && out.length && out[out.length - 1].trim() === '') out.pop();
     }
+    // close a phone block left open by the stop
+    if (stopped && inBlock) out.push('[[/sms]]');
     return { text: out.join('\n').replace(/\n{3,}/g, '\n\n').trim(), cut };
 }
+
 async function onReceived(mesId) {
     const ctx = getContext();
     const msg = ctx.chat?.[mesId];
-    const mode = S().guard ?? 'cut';
+    const mode = S().guard ?? 'stop';
     if (msg?.mes && msg.is_user === false && mode !== 'off') {
         try {
-            const r = guardText(msg.mes, msg);
+            const r = guardText(msg.mes, msg, mode === 'stop' ? 'stop' : 'cut');
             if (r.cut.length) {
                 console.log('[PhoneUI] guard', r.cut);
-                if (mode === 'cut') {
+                if (mode === 'cut' || mode === 'stop') {
                     msg.extra = msg.extra || {}; msg.extra.pui_guard_original = msg.mes;
                     msg.mes = r.text;
                     if (Array.isArray(msg.swipes) && msg.swipes[msg.swipe_id ?? 0] !== undefined) msg.swipes[msg.swipe_id ?? 0] = r.text;
@@ -819,10 +855,12 @@ async function onReceived(mesId) {
                     await ctx.saveChat();
                 }
                 const who = String(ctx.name1 || 'sua personagem');
-                toastr.info(mode === 'cut'
+                toastr.info(mode === 'stop'
+                    ? `Cortei a resposta onde o bot começou a escrever por ${who}. Toque aqui pra desfazer.`
+                    : mode === 'cut'
                     ? `Tirei ${r.cut.length} trecho(s) em que o bot escrevia por ${who}. Toque aqui pra desfazer.`
                     : `O bot escreveu por ${who} em ${r.cut.length} trecho(s): ${r.cut.slice(0, 2).map(x => `"${x.slice(0, 60)}"`).join(' · ')}`,
-                    'Proteção', { timeOut: 9000, onclick: mode === 'cut' ? () => undoGuard(mesId) : null });
+                    'Proteção', { timeOut: 9000, onclick: mode !== 'warn' ? () => undoGuard(mesId) : null });
             }
         } catch (e) { console.error('[PhoneUI] guard', e); }
     }
@@ -1881,8 +1919,8 @@ function settingsHtml() {
     <label class="checkbox_label"><input type="checkbox" id="phone_ui_remind"> Mandar o lembrete no fim do prompt</label>
     <hr>
     <b>Proteção da sua personagem</b>
-    <div class="pui-small">Quando o bot escreve o que a sua personagem faz, fala ou pensa (ex: "Jin smiled", "Jin's hands shook", "…," Jin said), a frase sai. Menções a ela ficam ("he looked at Jin"). Sem IA. Usa o nome da sua persona.</div>
-    <select class="text_pole" id="phone_ui_guard"><option value="cut">Tirar e avisar (dá pra desfazer)</option><option value="warn">Só avisar</option><option value="off">Desligada</option></select>
+    <div class="pui-small">Quando o bot escreve o que a sua personagem faz, fala ou pensa (ex: "Jin smiled", "she asked", "…," Jin said), a extensão age. "Cortar a resposta ali" termina a resposta antes desse ponto, porque o que vem depois costuma ser reação ao que o bot inventou. Dá pra desfazer tocando no aviso. Menções a ela ficam ("he looked at Jin"). Sem IA. Usa o nome da sua persona.</div>
+    <select class="text_pole" id="phone_ui_guard"><option value="stop">Cortar a resposta ali (o resto dependia dela)</option><option value="cut">Tirar só as frases dela</option><option value="warn">Só avisar</option><option value="off">Desligada</option></select>
     <div class="pui-grid2 pui-small">
       <label>Profundidade das instruções <input type="number" min="0" max="50" class="text_pole" id="phone_ui_idepth"></label>
       <label>Profundidade do lembrete <input type="number" min="0" max="50" class="text_pole" id="phone_ui_rdepth"></label>
@@ -1917,7 +1955,7 @@ function bindSettings() {
     const s = S();
     $('#phone_ui_inject').prop('checked', s.injectInstructions).on('change', function () { s.injectInstructions = this.checked; changed(); });
     $('#phone_ui_remind').prop('checked', s.injectReminder).on('change', function () { s.injectReminder = this.checked; changed(); });
-    $('#phone_ui_guard').val(s.guard ?? 'cut').on('change', function () { s.guard = this.value; saveSettingsDebounced(); });
+    $('#phone_ui_guard').val(s.guard ?? 'stop').on('change', function () { s.guard = this.value; saveSettingsDebounced(); });
     $('#phone_ui_idepth').val(s.instructionsDepth).on('input', function () { s.instructionsDepth = Number(this.value); changed(); });
     $('#phone_ui_rdepth').val(s.reminderDepth).on('input', function () { s.reminderDepth = Number(this.value); changed(); });
     $('#phone_ui_rpm').val(s.descPerMinute ?? 2).on('input', function () { s.descPerMinute = Math.max(1, Number(this.value) || 1); saveSettingsDebounced(); });
