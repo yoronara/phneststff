@@ -32,6 +32,8 @@ const DEFAULT_SETTINGS = {
     instructionsDepth: 4,
     injectReminder: true,
     reminderDepth: 1,
+    descPerMinute: 2,
+    descMax: 10,
     icons: {},
     people: [],
 };
@@ -1420,9 +1422,12 @@ async function describePhoto(ph, name) {
 }
 async function describeMany(list, name) {
     let n = 0;
+    const perMin = Math.max(1, Number(S().descPerMinute) || 2);
+    const max = Math.max(1, Number(S().descMax) || 10);
+    if (list.length > max) { toastr.info(`Vou descrever só ${max} agora (limite por vez). Clique de novo depois pras outras.`, '', { timeOut: 8000 }); list = list.slice(0, max); }
     for (const [i, ph] of list.entries()) {
         // proxies often allow only a few requests per minute: space them out when describing many
-        if (i > 0) { toastr.info(`Foto ${i + 1} de ${list.length}...`, '', { timeOut: 3000 }); await new Promise(r => setTimeout(r, 21000)); }
+        if (i > 0) { toastr.info(`Foto ${i + 1} de ${list.length}...`, '', { timeOut: 3000 }); await new Promise(r => setTimeout(r, Math.ceil(60000 / perMin) + 500)); }
         try { if (await describePhoto(ph, name)) n++; renderPeople(); changed(); }
         catch (e) {
             console.error('[PhoneUI] describe', e);
@@ -1760,6 +1765,13 @@ function settingsHtml() {
       <label>Profundidade do lembrete <input type="number" min="0" max="50" class="text_pole" id="phone_ui_rdepth"></label>
     </div>
     <hr>
+    <b>Leitura de fotos (IA)</b>
+    <div class="pui-small">Cada foto descrita gasta uma requisição, igual a uma mensagem. As mensagens do chat contam pro mesmo limite da proxy, então deixe uma folga.</div>
+    <div class="pui-grid2 pui-small">
+      <label>Fotos por minuto <input type="number" min="1" max="30" class="text_pole" id="phone_ui_rpm"></label>
+      <label>Máximo por vez <input type="number" min="1" max="200" class="text_pole" id="phone_ui_maxdesc"></label>
+    </div>
+    <hr>
     <b>Ícones dos apps</b>
     <div class="pui-small">Toque pra escolher o ícone de cada app (aparece nas notificações da tela de bloqueio e no player). Sem ícone, usa um desenho simples.</div>
     <div id="phone_ui_icons" class="pui-icons"></div>
@@ -1784,6 +1796,8 @@ function bindSettings() {
     $('#phone_ui_remind').prop('checked', s.injectReminder).on('change', function () { s.injectReminder = this.checked; changed(); });
     $('#phone_ui_idepth').val(s.instructionsDepth).on('input', function () { s.instructionsDepth = Number(this.value); changed(); });
     $('#phone_ui_rdepth').val(s.reminderDepth).on('input', function () { s.reminderDepth = Number(this.value); changed(); });
+    $('#phone_ui_rpm').val(s.descPerMinute ?? 2).on('input', function () { s.descPerMinute = Math.max(1, Number(this.value) || 1); saveSettingsDebounced(); });
+    $('#phone_ui_maxdesc').val(s.descMax ?? 10).on('input', function () { s.descMax = Math.max(1, Number(this.value) || 1); saveSettingsDebounced(); });
     $('#phone_ui_add').on('click', () => {
         s.people.push({ name: '', aliases: [], pfp: '', ig: emptyIg('', false), x: emptyX('', false), dating: emptyDating(false), photos: [] });
         openCards.add(s.people.length - 1);
