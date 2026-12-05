@@ -920,20 +920,24 @@ function renderLock(nameRaw, time, date, body) {
             const [t0, a0] = mm[1].split(/\s+[—–-]\s+/);
             const title = t0; const artist = a0;
             const sp = S().icons?.spotify || BUNDLED_ICONS.spotify;
-            music = `<div style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
+            music = `<div data-pui-player style="${glass}border-radius:26px;padding:14px 16px 12px;margin:0 14px 10px;">`
                 + '<div style="display:flex;gap:12px;align-items:center;">'
                 + `<div data-pui-song="${esc(title)}|${esc(artist || '')}|${esc(owner?.name || '')}" style="width:58px;height:58px;border-radius:10px;flex-shrink:0;background:${wall || ''}linear-gradient(135deg,#2b2b33,#15151a);box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);">${wall ? '' : SVG(ICON.note, 26)}</div>`
                 + `<div style="min-width:0;flex:1;"><div style="font-size:16px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(title)}</div><div style="font-size:14px;line-height:18px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(artist || '')}</div></div>`
                 + (sp ? `<img src="${esc(sp)}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;align-self:flex-start;">` : `<span style="align-self:flex-start;opacity:.7;">${SVG(ICON.note, 18)}</span>`)
                 + '</div>'
-                + '<div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:11px;opacity:.6;font-variant-numeric:tabular-nums;"><span>1:12</span><div style="flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;"><div style="width:36%;height:100%;background:rgba(255,255,255,.9);"></div></div><span>-2:31</span></div>'
+                + '<div data-pui-progress style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:11px;opacity:.6;font-variant-numeric:tabular-nums;"><span>1:12</span><div style="flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;"><div style="width:36%;height:100%;background:rgba(255,255,255,.9);"></div></div><span>-2:31</span></div>'
                 + `<div style="display:flex;justify-content:center;align-items:center;gap:42px;margin-top:8px;">${SVG(ICON.prev, 26, true)}${SVG(ICON.pause, 32, true)}${SVG(ICON.next, 26, true)}</div>`
                 + '</div>';
             continue;
         }
-        const nm = line.match(/^!\s*([^:]+):\s*(.+)$/);
+        const nm = line.match(/^!\s*((?:[^:(\[]|\([^)]*\)|\[[^\]]*\])+):\s*(.+)$/);
         if (!nm) continue;
         let [srcRaw, saved] = nm[1].split('|').map(x => x.trim());
+        // optional time: ! Simon (2h ago): ... / ! Simon · 14:02: ... / ! Simon [yesterday]: ...
+        let when = '';
+        const tm = srcRaw.match(/^(.*?)\s*(?:[·•]\s*([^:]+?)|\(([^()]+)\)|\[([^\]]+)\])\s*$/);
+        if (tm && (looksLikeTime(tm[2] || tm[3] || tm[4]) || /\b\d+\s*(?:s|m|min|mins|h|hr|hrs|d|w)\b|\bago\b/i.test(tm[2] || tm[3] || tm[4]))) { srcRaw = tm[1].trim(); when = (tm[2] || tm[3] || tm[4]).trim(); }
         const pm = srcRaw.match(/^(.+?)\s*\(([^()]+)\)$/);
         if (pm && !saved) { srcRaw = pm[1].trim(); saved = pm[2].trim(); }
         const src = srcRaw; const text = nm[2].trim();
@@ -947,13 +951,13 @@ function renderLock(nameRaw, time, date, body) {
             icon = `<div style="position:relative;flex-shrink:0;">${pfpHtml(person, src, 40)}<span style="position:absolute;right:-4px;bottom:-4px;">${appIcon('messages', 18)}</span></div>`;
             title = saved || savedName(owner, person?.name || src) || person?.name || src;
         }
-        notes.push({ icon, title, msg });
+        notes.push({ icon, title, msg, when });
     }
     // iOS stacks: show up to 4, the rest as a stack under the last one
     const shown = notes.slice(-(music ? 3 : 5)).reverse();
     const extra = notes.length - shown.length;
     const noteHtml = shown.map((n, i) => `<div style="${glass}border-radius:22px;padding:12px 14px;margin:0 14px 8px;display:flex;gap:12px;align-items:center;${i === shown.length - 1 && extra > 0 ? 'box-shadow:0 7px 0 -3px rgba(60,60,66,.55),0 13px 0 -6px rgba(60,60,66,.35);margin-bottom:18px;' : ''}">${n.icon}`
-        + `<div style="min-width:0;flex:1;"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><b style="font-size:15px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(n.title)}</b><span style="font-size:12px;opacity:.55;flex-shrink:0;">${i === 0 ? 'now' : `${i * 2 + 1}m ago`}</span></div>`
+        + `<div style="min-width:0;flex:1;"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><b style="font-size:15px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(n.title)}</b><span style="font-size:12px;opacity:.55;flex-shrink:0;">${esc(n.when || (i === 0 ? 'now' : `${i * 2 + 1}m ago`))}</span></div>`
         + `<div style="font-size:14px;line-height:19px;opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${esc(n.msg)}</div></div></div>`).join('')
         + (extra > 0 ? `<div style="text-align:center;font-size:12px;opacity:.6;margin:-6px 0 8px;">${extra} more notification${extra > 1 ? 's' : ''}</div>` : '');
     const bars = '<svg width="18" height="12" viewBox="0 0 18 12" fill="#fff"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>';
@@ -1121,26 +1125,26 @@ async function findArt(title, artist) {
     const key = slug(title) + '|' + slug(artist);
     const s = S(); s.art = s.art || {};
     const cached = s.art[key];
-    if (cached && typeof cached === 'object') return cached;
+    if (cached && typeof cached === 'object' && ('dur' in cached || !cached.real)) return cached;
     if (artMem[key]) return artMem[key];
     artMem[key] = (async () => {
         const q = encodeURIComponent(`${title} ${artist}`.trim());
-        const out = { url: '', real: false }; let reached = false;
-        const take = (list, tn, an, art) => {
+        const out = { url: '', real: false, dur: 0 }; let reached = false;
+        const take = (list, tn, an, art, ms) => {
             const hit = list.find(r => looseEq(tn(r), title) && (!artist || looseEq(an(r), artist)));
-            if (hit) { out.real = true; out.url = art(hit) || out.url; }
+            if (hit) { out.real = true; out.url = art(hit) || out.url; out.dur = ms(hit) || out.dur; }
             else if (!out.url && list[0]) out.url = '';
         };
         try {
             const d = await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=8`);
             reached = true;
-            take(d?.results || [], r => r.trackName, r => r.artistName, r => r.artworkUrl100?.replace('100x100bb', '600x600bb'));
+            take(d?.results || [], r => r.trackName, r => r.artistName, r => r.artworkUrl100?.replace('100x100bb', '600x600bb'), r => Number(r.trackTimeMillis) || 0);
         } catch { /* try the next one */ }
         if (!out.real) {
             try {
                 const d = await jsonp(`https://api.deezer.com/search?q=${q}&limit=8&output=jsonp`);
                 reached = true;
-                take(d?.data || [], r => r.title, r => r.artist?.name, r => r.album?.cover_xl || r.album?.cover_big);
+                take(d?.data || [], r => r.title, r => r.artist?.name, r => r.album?.cover_xl || r.album?.cover_big, r => (Number(r.duration) || 0) * 1000);
             } catch { /* nothing found */ }
         }
         // no internet / search blocked: don't call the song made up, and try again next time
@@ -1168,6 +1172,17 @@ function loadAlbumArt(root = document) {
             }
         }
         if (found.url) { el.style.background = `url("${found.url}") center/cover no-repeat`; el.innerHTML = ''; }
+        // real length of the song, and a play position that stays the same for that screen
+        const bar = el.closest('[data-pui-player]')?.querySelector('[data-pui-progress]');
+        if (bar && found.dur) {
+            const total = Math.round(found.dur / 1000);
+            let h = 0; for (const c of `${title}|${artist}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+            const done = Math.round(total * (0.12 + (h % 70) / 100));
+            const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+            bar.children[0].textContent = mmss(done);
+            bar.children[1].firstElementChild.style.width = `${Math.round(done / total * 100)}%`;
+            bar.children[2].textContent = '-' + mmss(total - done);
+        }
     });
 }
 function refreshMounts() {
@@ -1360,6 +1375,7 @@ PHONE LOCK SCREEN (when someone looks at or lights up a locked phone):
 ! Instagram: sarahjenkins liked your photo
 [[/lock]]
 The ♪ line is a REAL, existing song by a real artist (one you are sure exists, e.g. the artist's well-known songs); never make up a title. If that person has a playlist listed under Accounts, prefer songs from it, but any real song fits.
+A notification that arrived earlier can carry its time: ! Simon (2h ago): text, or ! Simon (14:02): text. Without a time, the newest one shows as "now".
 The ♪ line (music playing) and the ! lines (notifications, "Source: text") are optional. A source can be a person's name or an app (Instagram, X, Messages, WhatsApp, Spotify, Mail, Phone, Missed call, Calendar, Discord). No blank lines inside the block.
 
 DATING APP (one line each), only for people listed below as having a dating app profile.
